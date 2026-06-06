@@ -94,6 +94,82 @@ class PipelineOrchestrator:
     # Data management
     # ------------------------------------------------------------------
 
+    def _load_existing_data(self, output_dir: str) -> int:
+        """Load existing output data for incremental update mode.
+
+        Returns:
+            Number of previously processed chapters (0 if no prior output).
+        """
+        from pathlib import Path
+        from novel2script.utils.io import read_yaml
+        from novel2script.models.character import CharacterProfile
+        from novel2script.models.setting import Setting, SettingLibrary
+        from novel2script.models.script import Episode, Scene
+
+        out = Path(output_dir)
+        loaded = 0
+
+        # Load existing character profiles
+        profiles_dir = out / "character_profiles"
+        if profiles_dir.is_dir():
+            profiles = {}
+            for f in profiles_dir.glob("*.yaml"):
+                data = read_yaml(str(f))
+                if data and "character_id" in data:
+                    profile = CharacterProfile(**data)
+                    profiles[profile.character_id] = profile
+            if profiles:
+                self.set_data("character_profiles", profiles)
+                logger.info("Loaded %d existing character profiles", len(profiles))
+                loaded += 1
+
+        # Load existing settings
+        settings_file = out / "settings.yaml"
+        if settings_file.exists():
+            settings_data = read_yaml(str(settings_file))
+            if settings_data and "settings" in settings_data:
+                settings_dict = {}
+                for sid, sdata in settings_data["settings"].items():
+                    settings_dict[sid] = Setting(**sdata)
+                self.set_data("setting_library", SettingLibrary(settings=settings_dict))
+                logger.info("Loaded %d existing settings", len(settings_dict))
+
+        # Load existing script (for episode count and last scene summary)
+        script_file = out / "script.yaml"
+        if script_file.exists():
+            script_data = read_yaml(str(script_file))
+            if script_data and "episodes" in script_data:
+                episodes = script_data["episodes"]
+                existing_episodes = []
+                for ep_data in episodes:
+                    scenes = []
+                    for sc_data in ep_data.get("scenes", []):
+                        scenes.append(Scene(**sc_data))
+                    ep = Episode(
+                        episode_number=ep_data.get("episode_number", 0),
+                        title=ep_data.get("title"),
+                        logline=ep_data.get("logline"),
+                        scenes=scenes,
+                        estimated_duration_sec=ep_data.get("estimated_duration_sec", 0),
+                    )
+                    existing_episodes.append(ep)
+                if existing_episodes:
+                    self.set_data("existing_episodes", existing_episodes)
+                    # Count processed chapters
+                    processed = set()
+                    for ep in existing_episodes:
+                        for sc in ep.scenes:
+                            if sc.source_chapter:
+                                processed.add(sc.source_chapter)
+                    if processed:
+                        start_chapter = max(processed)
+                        self.set_data("processed_chapters", start_chapter)
+                        logger.info("Loaded %d episodes, previously processed %d chapters",
+                                     len(existing_episodes), start_chapter)
+                        return start_chapter
+
+        return 0
+
     def set_data(self, key: str, value: Any) -> None:
         """Store data for passing between stages."""
         self._data[key] = value
@@ -147,19 +223,25 @@ class PipelineOrchestrator:
         self.mark_stage_complete("stage1")
         return result
 
-    def run_stage2(self) -> dict[str, Any]:
+    def run_stage2(self, start_chapter: int = 0) -> dict[str, Any]:
         """Stage 2: Character extraction, name validation, and individual modeling.
+
+        Args:
+            start_chapter: If > 0, only extract from chapters beyond this index.
 
         Returns:
             Dict with character_profiles, character_roster, name_validation_report.
         """
         from novel2script.pipeline.stage2_characters import run_stage2
 
+        existing = self.get_data("character_profiles") if start_chapter > 0 else None
         result = run_stage2(
             novel_text=self.get_data("novel_text", ""),
             chapters=self.get_data("chapters", []),
             llm=self.llm,
             config=self.config,
+            existing_profiles=existing,
+            start_chapter=start_chapter,
         )
         self.set_data("character_profiles", result["character_profiles"])
         self.set_data("character_roster", result["character_roster"])
@@ -186,8 +268,11 @@ class PipelineOrchestrator:
         self.mark_stage_complete("stage3")
         return result
 
-    def run_stage4(self) -> dict[str, Any]:
+    def run_stage4(self, start_chapter: int = 0) -> dict[str, Any]:
         """Stage 4: Per-chapter scene conversion.
+
+        Args:
+            start_chapter: If > 0, skip chapters 1..start_chapter.
 
         Returns:
             Dict with converted_scenes list.
@@ -201,6 +286,8 @@ class PipelineOrchestrator:
             plot_analysis=self.get_data("plot_analysis", {}),
             llm=self.llm,
             config=self.config,
+            start_chapter=start_chapter,
+            existing_episodes=self.get_data("existing_episodes"),
         )
         self.set_data("converted_scenes", result["scenes"])
         self.mark_stage_complete("stage4")
@@ -232,10 +319,12 @@ class PipelineOrchestrator:
         """
         from novel2script.pipeline.stage6_episodes import run_stage6
 
+        existing = self.get_data("existing_episodes")
         result = run_stage6(
             scenes=self.get_data("converted_scenes", []),
             plot_analysis=self.get_data("plot_analysis", {}),
             config=self.config,
+            existing_episodes=existing,
         )
         self.set_data("episodes", result["episodes"])
         self.mark_stage_complete("stage6")
@@ -268,21 +357,27 @@ class PipelineOrchestrator:
     # Full pipeline
     # ------------------------------------------------------------------
 
-    def run(self, input_file: str, output_dir: Optional[str] = None) -> dict[str, Any]:
+    def run(self, input_file: str, output_dir: Optional[str] = None, *, skip_typo_override: bool = False, update_mode: bool = False) -> dict[str, Any]:
         """Run the full pipeline.
 
         Args:
             input_file: Path to the source novel file.
             output_dir: Output directory for results.
-
-        Returns:
-            Dict with all pipeline outputs.
+            skip_typo_override: Force-skip typo checking.
+            update_mode: Incremental update - load existing profiles, only process new chapters.
         """
         self.state["started_at"] = datetime.now().isoformat()
         self.state["input_file"] = input_file
 
-        pipeline_config = self.config.get("pipeline", {})
-        skip_typo = not pipeline_config.get("typo_check", {}).get("enabled", True)
+        # Resolve output directory early (needed for update mode)
+        resolved_output_dir = output_dir or self.config.get("output", {}).get("output_dir", "output")
+        start_chapter = 0
+
+        if update_mode:
+            start_chapter = self._load_existing_data(resolved_output_dir)
+            logger.info("Update mode: resuming from chapter %d", start_chapter + 1)
+
+        skip_typo = skip_typo_override or not self.config.get("pipeline", {}).get("typo_check", {}).get("enabled", True)
 
         try:
             # Stage 0: Preprocessing
@@ -300,9 +395,9 @@ class PipelineOrchestrator:
                 logger.info("Stage 1 already completed, skipping")
 
             # Stage 2: Character extraction
-            if not self.stage_completed("stage2"):
+            if not self.stage_completed("stage2") or update_mode:
                 logger.info("=== Stage 2: Character Extraction & Validation ===")
-                self.run_stage2()
+                self.run_stage2(start_chapter=start_chapter)
             else:
                 logger.info("Stage 2 already completed, skipping")
 
@@ -314,9 +409,9 @@ class PipelineOrchestrator:
                 logger.info("Stage 3 already completed, skipping")
 
             # Stage 4: Scene conversion
-            if not self.stage_completed("stage4"):
+            if not self.stage_completed("stage4") or update_mode:
                 logger.info("=== Stage 4: Scene Conversion ===")
-                self.run_stage4()
+                self.run_stage4(start_chapter=start_chapter)
             else:
                 logger.info("Stage 4 already completed, skipping")
 

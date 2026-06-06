@@ -77,6 +77,9 @@ def convert(
     dry_run: bool = typer.Option(
         False, "--dry-run", help="Validate inputs without making LLM calls",
     ),
+    update: bool = typer.Option(
+        False, "--update", help="Incremental update: load existing profiles and only process new chapters",
+    ),
 ) -> None:
     """Convert a novel text file to a structured screenplay.
 
@@ -156,6 +159,8 @@ def convert(
         result = orchestrator.run(
             input_file=input_file,
             output_dir=output_dir,
+            skip_typo_override=skip_typo,
+            update_mode=update,
         )
         _show_results(result)
 

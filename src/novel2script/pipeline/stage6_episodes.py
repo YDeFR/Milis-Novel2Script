@@ -170,6 +170,7 @@ def run_stage6(
     scenes: list[Scene],
     plot_analysis: dict[str, Any],
     config: dict[str, Any] | None = None,
+    existing_episodes: list | None = None,
 ) -> dict[str, Any]:
     """Run Stage 6: Episode assembly.
 
@@ -177,9 +178,7 @@ def run_stage6(
         scenes: Converted scenes from Stage 4.
         plot_analysis: Plot analysis from Stage 3.
         config: Pipeline configuration.
-
-    Returns:
-        Dict with episodes list.
+        existing_episodes: Previously generated episodes to prepend.
     """
     config = config or {}
     ep_config = config.get("pipeline", {}).get("episodes", {})
@@ -191,12 +190,23 @@ def run_stage6(
     logger.info("Assembling episodes (max %d scenes, target %d min, max %d min)",
                  max_scenes, target_min, max_min)
 
-    episodes = assemble_episodes(
+    new_episodes = assemble_episodes(
         scenes=scenes,
         plot_analysis=plot_analysis,
         max_scenes_per_episode=max_scenes,
         target_duration_min=target_min,
         max_duration_min=max_min,
     )
+
+    # In incremental mode, prepend existing episodes and renumber
+    if existing_episodes:
+        last_num = existing_episodes[-1].episode_number if existing_episodes else 0
+        for ep in new_episodes:
+            last_num += 1
+            ep.episode_number = last_num
+        episodes = existing_episodes + new_episodes
+        logger.info("Prepend %d existing episodes, total %d", len(existing_episodes), len(episodes))
+    else:
+        episodes = new_episodes
 
     return {"episodes": episodes}

@@ -224,11 +224,10 @@ def run_stage4(
     plot_analysis: dict[str, Any],
     llm: LLMProvider,
     config: Optional[dict[str, Any]] = None,
+    start_chapter: int = 0,
+    existing_episodes: Optional[list[Any]] = None,
 ) -> dict[str, Any]:
     """Run Stage 4: Per-chapter scene conversion.
-
-    Processes each chapter and converts novel text to script beats.
-    Chapters can be processed in parallel when using async executors.
 
     Args:
         chapters: Chapter list from Stage 1.
@@ -237,9 +236,8 @@ def run_stage4(
         plot_analysis: Plot analysis from Stage 3.
         llm: LLM provider.
         config: Pipeline configuration.
-
-    Returns:
-        Dict with 'scenes' list containing all converted scenes.
+        start_chapter: If > 0, skip chapters before this index.
+        existing_episodes: Previously generated episodes (for continuity).
     """
     config = config or {}
     conv_config = config.get("pipeline", {}).get("conversion", {})
@@ -248,7 +246,21 @@ def run_stage4(
     scene_number = 0
     previous_summary = "故事开始"
 
-    for i, chapter in enumerate(chapters):
+    # In incremental mode, get continuity from last existing scene
+    if start_chapter > 0 and existing_episodes:
+        last_ep = existing_episodes[-1]
+        if last_ep.scenes:
+            last_scene = last_ep.scenes[-1]
+            scene_number = last_scene.scene_number
+            if last_scene.beats:
+                last_beat = last_scene.beats[-1]
+                previous_summary = last_beat.get("description", last_beat.get("line", ""))
+
+    chapters_to_process = chapters[start_chapter:]
+    if start_chapter > 0:
+        logger.info("Skipping chapters 1-%d, starting from chapter %d", start_chapter, start_chapter + 1)
+
+    for i, chapter in enumerate(chapters_to_process):
         logger.info("=== Converting Chapter %d/%d: %s ===",
                      i + 1, len(chapters), chapter.title or "(untitled)")
 
@@ -267,7 +279,7 @@ def run_stage4(
             scene = Scene(
                 scene_id=f"ch{chapter.index}_sc{chunk['chunk_index'] + 1}",
                 scene_number=scene_number,
-                setting_id=chunk.get("setting_id", "unknown"),
+                setting_id=chunk.get("setting_id") or "unknown",
                 setting_name=chunk.get("setting_name", "未知场景"),
                 heading=_build_slugline(
                     setting=setting_library.settings.get(chunk.get("setting_id", "")),

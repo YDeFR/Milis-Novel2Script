@@ -89,26 +89,15 @@ def extract_characters(
 
     all_characters: list[dict[str, Any]] = []
 
-    if estimated_tokens < context_window * 0.7:
-        # Text fits in context, single pass
-        logger.info("Text fits in context window, single-pass extraction")
-        prompt = CHARACTER_EXTRACTION_PROMPT.format(text=text)
-        try:
-            result = llm.complete_json(prompt, system_prompt=CHARACTER_EXTRACTION_SYSTEM)
-            all_characters = result.get("characters", [])
-        except Exception as e:
-            logger.error("Character extraction failed: %s", e)
-    else:
-        # Long novel: two-pass approach
-        logger.info("Long novel detected, using two-pass extraction")
-
-        # Pass 1: Per-chapter summaries (can be done in parallel batches)
+    if chapters and len(chapters) > 1:
+        # Multiple chapters: per-chapter extraction (avoids timeout on large single request)
+        logger.info("Using per-chapter extraction (%d chapters)", len(chapters))
         chapter_summaries = []
         for i, chapter in enumerate(chapters):
             logger.info("Extracting characters from chapter %d/%d", i + 1, len(chapters))
-
             try:
-                prompt = CHARACTER_EXTRACTION_PROMPT.format(text=chapter.content[:4000])
+                text_chunk = chapter.content[:600]
+                prompt = CHARACTER_EXTRACTION_PROMPT.format(text=text_chunk)
                 result = llm.complete_json(prompt, system_prompt=CHARACTER_EXTRACTION_SYSTEM)
                 chapter_chars = result.get("characters", [])
                 chapter_summaries.append({
@@ -122,8 +111,17 @@ def extract_characters(
             except Exception as e:
                 logger.error("Chapter %d extraction failed: %s", i + 1, e)
 
-        # Pass 2: Global merge (deduplicate across chapters)
+        # Global merge (deduplicate across chapters)
         all_characters = _merge_character_lists(all_characters)
+    else:
+        # Single chapter or no chapters: one-pass
+        logger.info("Single-pass extraction")
+        prompt = CHARACTER_EXTRACTION_PROMPT.format(text=text[:6000])
+        try:
+            result = llm.complete_json(prompt, system_prompt=CHARACTER_EXTRACTION_SYSTEM)
+            all_characters = result.get("characters", [])
+        except Exception as e:
+            logger.error("Character extraction failed: %s", e)
 
     logger.info("Extracted %d unique characters", len(all_characters))
     return all_characters
@@ -649,11 +647,86 @@ def generate_roster(
 # ---------------------------------------------------------------------------
 
 
+def _apply_merges(
+    raw_characters: list[dict[str, Any]],
+    name_report: NameValidationReport,
+    chapters: list[Chapter],
+) -> list[dict[str, Any]]:
+    """Apply high-confidence character merges from name validation.
+
+    When the AI determines two names refer to the same person with high
+    confidence, merge them into a single character entry, combining aliases
+    and chapter appearances. The longer name is kept as primary.
+    """
+    merge_issues = [
+        i for i in name_report.issues
+        if i.suggested_action == "merge" and i.ai_confidence == Confidence.HIGH
+    ]
+
+    if not merge_issues:
+        return raw_characters
+
+    # Build a name→index lookup
+    name_to_idx: dict[str, int] = {}
+    for idx, char in enumerate(raw_characters):
+        name = char.get("name", "")
+        if name:
+            name_to_idx[name] = idx
+
+    merged = set()  # indices to remove
+    for issue in merge_issues:
+        names = issue.names_involved
+        if len(names) < 2:
+            continue
+
+        # Find indices
+        indices = [name_to_idx.get(n) for n in names]
+        indices = [i for i in indices if i is not None]
+        if len(indices) < 2:
+            continue
+
+        # Sort: keep the first (usually the longer/more complete name)
+        idx_keep = indices[0]
+        char_keep = raw_characters[idx_keep]
+
+        for idx_drop in indices[1:]:
+            char_drop = raw_characters[idx_drop]
+            logger.info(
+                "Merging '%s' into '%s' (AI: %s)",
+                char_drop.get("name"), char_keep.get("name"), issue.ai_judgment,
+            )
+            # Merge aliases
+            for alias in char_drop.get("aliases", []):
+                if alias not in char_keep.setdefault("aliases", []):
+                    char_keep["aliases"].append(alias)
+            # Add the dropped name as an alias
+            drop_name = char_drop.get("name", "")
+            if drop_name and drop_name not in char_keep.setdefault("aliases", []):
+                char_keep["aliases"].append(drop_name)
+            # Merge chapter appearances
+            for ch in char_drop.get("chapters_appeared", []):
+                if ch not in char_keep.setdefault("chapters_appeared", []):
+                    char_keep["chapters_appeared"].append(ch)
+            merged.add(idx_drop)
+
+    if merged:
+        merged_count = len(merged)
+        raw_characters = [
+            c for i, c in enumerate(raw_characters) if i not in merged
+        ]
+        logger.info("Applied %d character merge(s), %d characters remaining",
+                     merged_count, len(raw_characters))
+
+    return raw_characters
+
+
 def run_stage2(
     novel_text: str,
     chapters: list[Chapter],
     llm: LLMProvider,
     config: Optional[dict[str, Any]] = None,
+    existing_profiles: Optional[dict[str, Any]] = None,
+    start_chapter: int = 0,
 ) -> dict[str, Any]:
     """Run Stage 2: complete character system.
 
@@ -662,17 +735,54 @@ def run_stage2(
         chapters: Chapter list from Stage 1.
         llm: LLM provider.
         config: Pipeline configuration.
-
-    Returns:
-        Dict with character_profiles, character_roster, name_validation_report.
+        existing_profiles: Previously created CharacterProfile dict (for incremental updates).
+        start_chapter: If > 0, only extract from chapters beyond this index.
     """
     config = config or {}
+    new_chapters = chapters[start_chapter:]
 
+    if start_chapter > 0 and existing_profiles:
+        # Incremental mode: only extract from new chapters, merge into existing
+        logger.info("=== Stage 2.1: Incremental Character Extraction (chapters %d-%d) ===",
+                     start_chapter + 1, len(chapters))
+        raw_characters = extract_characters(novel_text, llm, new_chapters)
+        # Adjust chapter indices for extracted characters
+        for c in raw_characters:
+            if "mentioned_in_chapter" in c:
+                c["mentioned_in_chapter"] += start_chapter
+            if "chapters_appeared" in c:
+                c["chapters_appeared"] = [ch + start_chapter for ch in c["chapters_appeared"]]
+
+        logger.info("=== Stage 2.2: Name Validation ===")
+        name_report = validate_names(raw_characters, chapters, llm)
+
+        # Apply high-confidence merges
+        raw_characters = _apply_merges(raw_characters, name_report, chapters)
+
+        # Merge new characters into existing profiles
+        profiles = _merge_into_existing_profiles(raw_characters, existing_profiles, new_chapters)
+        minor_chars = [c for c in raw_characters if c.get("role", "").upper() not in
+                       {"PROTAGONIST", "ANTAGONIST", "MAJOR_SUPPORTING"}]
+
+        logger.info("=== Stage 2.4: Roster Generation ===")
+        roster = generate_roster(profiles, minor_chars)
+
+        return {
+            "character_profiles": profiles,
+            "character_roster": roster,
+            "name_validation_report": name_report,
+            "raw_characters": raw_characters,
+        }
+
+    # Full mode (original code path)
     logger.info("=== Stage 2.1: Character Extraction ===")
     raw_characters = extract_characters(novel_text, llm, chapters)
 
     logger.info("=== Stage 2.2: Name Validation ===")
     name_report = validate_names(raw_characters, chapters, llm)
+
+    # Apply high-confidence merges before modeling
+    raw_characters = _apply_merges(raw_characters, name_report, chapters)
 
     logger.info("=== Stage 2.3: Individual Character Modeling ===")
     profiles = {}
@@ -718,6 +828,86 @@ def run_stage2(
         "name_validation_report": name_report,
         "raw_characters": raw_characters,
     }
+
+
+def _merge_into_existing_profiles(
+    new_characters: list[dict[str, Any]],
+    existing_profiles: dict[str, Any],
+    new_chapters: list[Chapter],
+) -> dict[str, Any]:
+    """Merge newly extracted characters into existing character profiles.
+
+    - Update chapters_appeared for existing characters
+    - Add new characters to profiles (with basic modeling, no LLM call)
+    - Recalculate importance scores
+    """
+    profiles = dict(existing_profiles)  # Copy
+    new_chapter_indices = [ch.index for ch in new_chapters]
+
+    for new_char in new_characters:
+        name = new_char.get("name", "")
+        char_id = _name_to_id(name)
+
+        if char_id in profiles:
+            # Existing character: update chapters_appeared
+            existing = profiles[char_id]
+            for ch in new_char.get("chapters_appeared", []):
+                if ch not in existing.chapters_appeared:
+                    existing.chapters_appeared.append(ch)
+            # Update importance based on total appearances
+            existing.importance = _calc_importance(len(existing.chapters_appeared),
+                                                    existing.role, name, new_char)
+            logger.info("Updated: %s (now appears in %d chapters, importance=%d)",
+                         name, len(existing.chapters_appeared), existing.importance)
+        else:
+            # New character: create basic profile (no LLM call)
+            profile = CharacterProfile(
+                character_id=char_id,
+                name=name,
+                aliases=new_char.get("aliases", []),
+                role=new_char.get("role", "SUPPORTING"),
+                importance=_calc_importance(
+                    len(new_char.get("chapters_appeared", [])),
+                    new_char.get("role", "SUPPORTING"),
+                    name, new_char,
+                ),
+                first_appearance_chapter=(
+                    new_char.get("chapters_appeared", [None])[0]
+                    if new_char.get("chapters_appeared")
+                    else None
+                ),
+                chapters_appeared=new_char.get("chapters_appeared", []),
+            )
+            profiles[char_id] = profile
+            logger.info("Added new character: %s (role=%s, importance=%d)",
+                         name, profile.role, profile.importance)
+
+    return profiles
+
+
+def _calc_importance(
+    chapter_count: int,
+    role: str,
+    name: str,
+    char_data: dict,
+) -> int:
+    """Calculate importance score (1-5) based on appearances and role."""
+    role_weights = {
+        "PROTAGONIST": 4,
+        "ANTAGONIST": 3,
+        "MAJOR_SUPPORTING": 3,
+        "SUPPORTING": 2,
+        "MINOR": 1,
+    }
+    base = role_weights.get(role.upper(), 2)
+
+    # Bonus for appearing in many chapters
+    if chapter_count >= 6:
+        base += 1
+    elif chapter_count >= 3:
+        base += 0
+
+    return max(1, min(5, base))
 
 
 def _collect_character_context(
