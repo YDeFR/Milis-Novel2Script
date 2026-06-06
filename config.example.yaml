@@ -1,0 +1,62 @@
+# Novel2Script Configuration
+# Copy this to config.yaml and adjust as needed
+
+# LLM Provider settings
+llm:
+  provider: openai  # openai / anthropic / ollama / vllm
+  model: gpt-4o
+  api_key: ${OPENAI_API_KEY}  # Supports env var substitution
+  api_base: null  # null = default, or set custom endpoint
+  temperature: 0.3
+  max_tokens: 4096
+  timeout: 120
+
+# Rate limiting
+rate_limit:
+  enabled: true
+  requests_per_minute: 30
+  tokens_per_minute: 90000
+
+# Pipeline options
+pipeline:
+  # Stage 0: Typo checking
+  typo_check:
+    enabled: true
+    mode: conservative  # conservative / aggressive
+    min_confidence: 0.8
+    custom_dictionary: null  # Path to custom word list file
+
+  # Stage 1: Chapter segmentation
+  segmentation:
+    chapter_patterns:
+      - "第[0-9零一二三四五六七八九十百千]+章"
+      - "Chapter\\s+\\d+"
+      - "^(?:一|二|三|四|五|六|七|八|九|十)、"
+    min_chapter_length: 500  # Minimum chars for a chapter
+
+  # Stage 4: Scene conversion
+  conversion:
+    beats_per_scene_max: 50
+    inject_full_profiles: true  # Inject full character profiles
+
+  # Stage 5: Cross-validation
+  validation:
+    sample_rate: 0.2  # Fraction of beats to AI-validate
+    heuristic_checks: true
+
+  # Stage 6: Episode assembly
+  episodes:
+    max_scenes_per_episode: 8
+    target_episode_duration_min: 20
+    max_episode_duration_min: 45
+
+# Output
+output:
+  format: yaml
+  output_dir: output
+  save_intermediates: true  # Save intermediate stage outputs
+
+# Checkpoint / Resume
+checkpoint:
+  enabled: true
+  checkpoint_dir: checkpoints

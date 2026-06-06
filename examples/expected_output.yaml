@@ -1,0 +1,163 @@
+# Example expected output structure for sample_novel.txt
+# This shows the expected format of the generated script
+
+metadata:
+  title: "剑破苍穹"
+  author: "Unknown"
+  conversion_date: "2026-06-06"
+  tool_version: "0.1.0"
+  source_file: "examples/sample_novel.txt"
+  adaptation_notes:
+    - "AI 自动转换"
+    - "将叙述视角改为客观视角"
+    - "内心独白转换为动作暗示"
+
+character_roster:
+  characters:
+    wang_ling:
+      name: 王凌
+      role: PROTAGONIST
+      profile_file: character_profiles/wang_ling.yaml
+      importance: 5
+    zhang_wei:
+      name: 张伟
+      role: ANTAGONIST
+      profile_file: character_profiles/zhang_wei.yaml
+      importance: 4
+    li_xiaomei:
+      name: 李小梅
+      role: MAJOR_SUPPORTING
+      profile_file: character_profiles/li_xiaomei.yaml
+      importance: 3
+  minor_characters:
+    - name: 守城卫兵
+      appears_in: [1]
+    - name: 客栈老板
+      appears_in: [3]
+    - name: 店小二
+      appears_in: [3]
+
+settings:
+  city_gate:
+    setting_id: city_gate
+    name: 京城城门
+    type: EXT
+    location: 京城
+    time_period: 古代
+    description: "高大的城门，城墙上灯火点点。青石街道延伸到城内。"
+    mood: 夜色深沉、回归
+  wang_mansion:
+    setting_id: wang_mansion
+    name: 王府大厅
+    type: INT
+    location: 京城城东
+    time_period: 古代
+    description: "宽敞的大厅，烛光昏暗。正中太师椅。门匾已褪色。"
+    mood: 寂静、对峙
+  inn:
+    setting_id: inn
+    name: 城南客栈
+    type: INT
+    location: 京城城南
+    time_period: 古代
+    description: "普通客栈，木桌长凳，油灯。"
+    mood: 日常、暗藏危机
+  back_alley:
+    setting_id: back_alley
+    name: 后巷
+    type: EXT
+    location: 京城
+    time_period: 古代
+    description: "狭窄幽暗的后巷，两旁是高墙。"
+    mood: 紧张、隐秘
+  abandoned_shrine:
+    setting_id: abandoned_shrine
+    name: 废弃祠堂
+    type: EXT
+    location: 京城
+    time_period: 古代
+    description: "年久失修的祠堂，门前杂草丛生。月光从破败的屋顶漏下。"
+    mood: 神秘、重逢
+
+episodes:
+  - episode_number: 1
+    title: "归来"
+    logline: "王凌回到京城，与旧部张伟对峙"
+    estimated_duration_sec: 600
+    scenes:
+      - scene_id: ch1_sc1
+        scene_number: 1
+        setting_id: city_gate
+        setting_name: 京城城门
+        heading: "EXT. 京城城门 - 夜"
+        characters_present: [wang_ling]
+        estimated_duration_sec: 120
+        source_chapter: 1
+        beats:
+          - type: ACTION
+            description: |
+              夜色中，京城城墙上的灯火星星点点。
+              王凌站在城门外，望着阔别十年的城池。
+              他的左手紧握剑柄，月光照在手背的旧伤疤上。
+            source:
+              source_reference: "第1章 第1段"
+              adaptation_note: "将叙述视角转换为客观镜头，突出视觉元素"
+          - type: DIALOGUE
+            character_id: wang_ling
+            character_name: 王凌
+            line: "终于回来了。"
+            parenthetical: "轻声自语"
+            source:
+              source_reference: "第1章 第2段"
+              adaptation_note: "原文内心独白保留为台词，配合表演指示表现自言自语"
+
+      - scene_id: ch1_sc2
+        scene_number: 2
+        setting_id: wang_mansion
+        setting_name: 王府大厅
+        heading: "INT. 王府大厅 - 夜"
+        characters_present: [wang_ling, zhang_wei]
+        estimated_duration_sec: 180
+        source_chapter: 2
+        beats:
+          - type: ACTION
+            description: |
+              王府大门虚掩，匾额褪色。
+              大厅内烛光昏暗。张伟背对门口站立。
+              王凌推门而入，脚步声在寂静中回响。
+            source:
+              source_reference: "第2章 第1-2段"
+              adaptation_note: "建立对峙氛围的视觉画面"
+          - type: DIALOGUE
+            character_id: wang_ling
+            character_name: 王凌
+            line: "张大人，好久不见。"
+            source:
+              source_reference: "第2章 第3段"
+              adaptation_note: "原文对话直接转换，语气保持平静"
+          - type: PARENTHETICAL
+            character_id: zhang_wei
+            direction: "强作镇定，手指微颤"
+            source:
+              source_reference: "第2章 第4段"
+              adaptation_note: "将叙述视角'手指微微颤抖出卖了他'转换为表演指示"
+
+  - episode_number: 2
+    title: "暗流"
+    logline: "王凌被追查，与青梅竹马李小梅重逢"
+    estimated_duration_sec: 420
+    scenes: []
+
+production_notes:
+  estimated_total_duration_min: 17
+  estimated_budget_tier: low
+  actor_count: 6
+  location_count: 5
+  vfx_complexity: none
+  producibility_score: 8
+  notes:
+    - "Total estimated duration: 17 minutes"
+    - "Actors needed: 6"
+    - "Locations: 5"
+    - "Episodes: 2 (4 scenes)"
+    - "Low budget, suitable for quick production"

@@ -1,0 +1,185 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Novel2Script Output",
+  "description": "JSON Schema for programmatic validation of Novel2Script screenplay output",
+  "type": "object",
+  "required": ["metadata", "episodes"],
+  "properties": {
+    "metadata": {
+      "type": "object",
+      "required": ["title", "conversion_date"],
+      "properties": {
+        "title": {"type": "string", "description": "Script title"},
+        "author": {"type": "string", "description": "Original novel author"},
+        "conversion_date": {"type": "string", "description": "Conversion date (YYYY-MM-DD)"},
+        "tool_version": {"type": "string", "description": "Novel2Script version"},
+        "source_file": {"type": "string", "description": "Original source file path"},
+        "adaptation_notes": {
+          "type": "array",
+          "items": {"type": "string"},
+          "description": "Notes about adaptation choices"
+        }
+      }
+    },
+    "character_roster": {
+      "type": "object",
+      "properties": {
+        "characters": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "required": ["name", "role"],
+            "properties": {
+              "name": {"type": "string"},
+              "role": {"type": "string", "enum": ["PROTAGONIST", "ANTAGONIST", "MAJOR_SUPPORTING", "SUPPORTING", "MINOR"]},
+              "profile_file": {"type": "string"},
+              "importance": {"type": "integer", "minimum": 1, "maximum": 5}
+            }
+          }
+        },
+        "minor_characters": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {"type": "string"},
+              "appears_in": {"type": "array", "items": {"type": "integer"}},
+              "notes": {"type": "string"}
+            }
+          }
+        }
+      }
+    },
+    "settings": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["setting_id", "name"],
+        "properties": {
+          "setting_id": {"type": "string"},
+          "name": {"type": "string"},
+          "type": {"type": "string", "enum": ["INT", "EXT", "INT-EXT"]},
+          "location": {"type": "string"},
+          "time_period": {"type": "string"},
+          "description": {"type": "string"},
+          "mood": {"type": "string"},
+          "chapters_used": {"type": "array", "items": {"type": "integer"}}
+        }
+      }
+    },
+    "episodes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["episode_number", "scenes"],
+        "properties": {
+          "episode_number": {"type": "integer"},
+          "title": {"type": "string"},
+          "logline": {"type": "string"},
+          "estimated_duration_sec": {"type": "integer"},
+          "scenes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["scene_id", "scene_number", "beats"],
+              "properties": {
+                "scene_id": {"type": "string"},
+                "scene_number": {"type": "integer"},
+                "setting_id": {"type": "string"},
+                "setting_name": {"type": "string"},
+                "heading": {"type": "string"},
+                "characters_present": {"type": "array", "items": {"type": "string"}},
+                "estimated_duration_sec": {"type": "integer"},
+                "source_chapter": {"type": "integer"},
+                "beats": {
+                  "type": "array",
+                  "items": {
+                    "oneOf": [
+                      {
+                        "type": "object",
+                        "required": ["type", "description"],
+                        "properties": {
+                          "type": {"type": "string", "const": "ACTION"},
+                          "description": {"type": "string"},
+                          "source": {
+                            "type": "object",
+                            "properties": {
+                              "source_reference": {"type": "string"},
+                              "adaptation_note": {"type": "string"}
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "type": "object",
+                        "required": ["type", "character_id", "character_name", "line"],
+                        "properties": {
+                          "type": {"type": "string", "const": "DIALOGUE"},
+                          "character_id": {"type": "string"},
+                          "character_name": {"type": "string"},
+                          "line": {"type": "string"},
+                          "parenthetical": {"type": "string"},
+                          "source": {
+                            "type": "object",
+                            "properties": {
+                              "source_reference": {"type": "string"},
+                              "adaptation_note": {"type": "string"}
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "type": "object",
+                        "required": ["type", "cue_type", "description"],
+                        "properties": {
+                          "type": {"type": "string", "const": "VISUAL_CUE"},
+                          "cue_type": {"type": "string"},
+                          "description": {"type": "string"},
+                          "source": {
+                            "type": "object",
+                            "properties": {
+                              "source_reference": {"type": "string"},
+                              "adaptation_note": {"type": "string"}
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "type": "object",
+                        "required": ["type", "character_id", "direction"],
+                        "properties": {
+                          "type": {"type": "string", "const": "PARENTHETICAL"},
+                          "character_id": {"type": "string"},
+                          "direction": {"type": "string"},
+                          "source": {
+                            "type": "object",
+                            "properties": {
+                              "source_reference": {"type": "string"},
+                              "adaptation_note": {"type": "string"}
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "production_notes": {
+      "type": "object",
+      "properties": {
+        "estimated_total_duration_min": {"type": "integer"},
+        "estimated_budget_tier": {"type": "string", "enum": ["low", "medium", "high"]},
+        "actor_count": {"type": "integer"},
+        "location_count": {"type": "integer"},
+        "vfx_complexity": {"type": "string", "enum": ["none", "low", "medium", "high"]},
+        "producibility_score": {"type": "integer", "minimum": 1, "maximum": 10},
+        "notes": {"type": "array", "items": {"type": "string"}}
+      }
+    }
+  }
+}
