@@ -1,0 +1,192 @@
+{% extends "base.html" %}
+{% block title %}剧本 - {{ task.title or task.id }}{% endblock %}
+{% block content %}
+
+<div class="flex flex-col lg:flex-row gap-6">
+    <!-- Episode sidebar -->
+    <div class="lg:w-64 flex-shrink-0">
+        <div class="bg-white rounded-lg shadow-sm border border-gray-200 p-4 lg:sticky lg:top-6">
+            <h2 class="text-sm font-semibold text-gray-900 mb-3">剧集列表</h2>
+            <nav class="space-y-1" id="episode-nav">
+                <div class="text-sm text-gray-400">加载中...</div>
+            </nav>
+        </div>
+    </div>
+
+    <!-- Main script content -->
+    <div class="flex-1 min-w-0">
+        <div id="script-content" class="space-y-6">
+            <div class="text-center py-12 text-gray-400">
+                {% if task.status == 'complete' %}
+                加载中...
+                {% else %}
+                管���尚未完成，无法查看剧本。
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+
+{% endblock %}
+{% block scripts %}
+<script>
+    const taskId = "{{ task.id }}";
+
+    // Load episodes on page mount
+    async function loadEpisodes() {
+        try {
+            const res = await fetch(`/api/tasks/${taskId}/episodes`);
+            if (!res.ok) throw new Error('Failed to load episodes');
+            const episodes = await res.json();
+            renderEpisodeNav(episodes);
+            if (episodes.length > 0) {
+                renderAllEpisodes(episodes);
+            }
+        } catch (e) {
+            document.getElementById('script-content').innerHTML =
+                '<div class="text-center py-12 text-red-400">加载失败: ' + e.message + '</div>';
+        }
+    }
+
+    function renderEpisodeNav(episodes) {
+        const nav = document.getElementById('episode-nav');
+        nav.innerHTML = episodes.map(ep => `
+            <a href="#ep-${ep.episode_number}"
+               class="block px-3 py-2 rounded-md text-sm hover:bg-gray-100 transition-colors"
+               data-ep="${ep.episode_number}">
+                <span class="font-medium text-gray-900">E${ep.episode_number}</span>
+                <span class="text-gray-500 ml-2 truncate block">${escHtml(ep.title || '')}</span>
+                <span class="text-xs text-gray-400">${ep.scenes.length} 场景</span>
+            </a>
+        `).join('');
+    }
+
+    function renderAllEpisodes(episodes) {
+        const container = document.getElementById('script-content');
+        container.innerHTML = episodes.map(ep => renderEpisode(ep)).join('');
+        // After rendering, fetch full scene data for each scene
+        episodes.forEach(ep => {
+            ep.scenes.forEach(sc => {
+                loadScene(sc.scene_id);
+            });
+        });
+    }
+
+    function renderEpisode(ep) {
+        const duration_min = Math.round((ep.estimated_duration_sec || 0) / 60);
+        return `
+        <div id="ep-${ep.episode_number}" class="bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden">
+            <div class="bg-brand-50 border-b border-brand-100 px-6 py-4">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <h2 class="text-lg font-bold text-brand-800">
+                            第 ${ep.episode_number} 集
+                        </h2>
+                        ${ep.title ? `<p class="text-brand-600 text-sm">${escHtml(ep.title)}</p>` : ''}
+                    </div>
+                    <span class="text-xs text-brand-500">~${duration_min} 分钟</span>
+                </div>
+                ${ep.logline ? `<p class="text-sm text-gray-600 mt-2">${escHtml(ep.logline)}</p>` : ''}
+            </div>
+            <div class="divide-y divide-gray-100">
+                ${ep.scenes.map(sc => renderScenePlaceholder(sc)).join('')}
+            </div>
+        </div>`;
+    }
+
+    function renderScenePlaceholder(sc) {
+        return `
+        <div id="scene-${sc.scene_id}" class="px-6 py-4">
+            <div class="scene-header mb-3">
+                <div class="flex items-center justify-between">
+                    <h3 class="text-sm font-bold text-gray-900 uppercase">
+                        ${sc.heading || 'SCENE ' + sc.scene_number}
+                    </h3>
+                    <span class="text-xs text-gray-400">场景 ${sc.scene_number}</span>
+                </div>
+                <div class="flex flex-wrap gap-1 mt-1">
+                    ${(sc.characters_present || []).map(c =>
+                        `<span class="text-xs bg-gray-100 text-gray-600 px-2 py-0.5 rounded">${escHtml(c)}</span>`
+                    ).join('')}
+                </div>
+            </div>
+            <div class="beats-container text-gray-400 text-sm">加载节拍...</div>
+        </div>`;
+    }
+
+    async function loadScene(sceneId) {
+        try {
+            const res = await fetch(`/api/tasks/${taskId}/scenes/${sceneId}`);
+            if (!res.ok) return;
+            const scene = await res.json();
+            const container = document.querySelector(`#scene-${sceneId} .beats-container`);
+            if (container) {
+                container.innerHTML = renderBeats(scene.beats || []);
+            }
+        } catch (e) {
+            // ignore
+        }
+    }
+
+    function renderBeats(beats) {
+        let html = '';
+        let lastWasDialogue = false;
+
+        beats.forEach((beat, i) => {
+            const type = beat.type || 'ACTION';
+
+            if (type === 'ACTION') {
+                html += `<p class="text-gray-800 leading-relaxed my-2">${escHtml(beat.description || '')}</p>`;
+                if (beat.source) {
+                    html += renderSourceNote(beat.source);
+                }
+                lastWasDialogue = false;
+            } else if (type === 'DIALOGUE' || type === 'INNER_MONOLOGUE') {
+                const name = beat.character_name || '';
+                const line = type === 'DIALOGUE' ? (beat.line || '') : (beat.thought || '');
+                const voLabel = type === 'INNER_MONOLOGUE' ? ' (V.O.)' : '';
+
+                if (!lastWasDialogue) html += '<div class="my-3">';
+                html += `
+                <div class="dialogue-block my-2 pl-8">
+                    <p class="text-sm font-semibold text-gray-900 text-center">${escHtml(name)}${voLabel}</p>
+                    ${beat.parenthetical ? `<p class="text-xs text-gray-500 text-center italic">(${escHtml(beat.parenthetical)})</p>` : ''}
+                    <p class="text-gray-800 leading-relaxed text-center mt-1">${escHtml(line)}</p>
+                </div>`;
+                if (beat.source) {
+                    html += '<div class="pl-8">' + renderSourceNote(beat.source) + '</div>';
+                }
+                if (!lastWasDialogue) html += '</div>';
+                lastWasDialogue = true;
+            } else if (type === 'VISUAL_CUE') {
+                html += `<p class="text-sm text-gray-600 italic my-2">[${escHtml(beat.description || beat.cue_type || '')}]</p>`;
+                lastWasDialogue = false;
+            } else if (type === 'PARENTHETICAL') {
+                html += `<p class="text-xs text-gray-500 italic my-1 pl-8">(${escHtml(beat.direction || '')})</p>`;
+                lastWasDialogue = false;
+            }
+        });
+
+        return html || '<p class="text-gray-400">(空场景)</p>';
+    }
+
+    function renderSourceNote(source) {
+        return `
+        <details class="my-1">
+            <summary class="text-xs text-gray-400 cursor-pointer hover:text-gray-600">来源引用</summary>
+            <div class="text-xs text-gray-500 bg-gray-50 p-2 rounded mt-1">
+                <p><strong>原文:</strong> ${escHtml(source.source_reference || '')}</p>
+                <p><strong>改编说明:</strong> ${escHtml(source.adaptation_note || '')}</p>
+            </div>
+        </details>`;
+    }
+
+    function escHtml(s) {
+        if (!s) return '';
+        return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    }
+
+    // Initialize
+    loadEpisodes();
+</script>
+{% endblock %}

@@ -1,0 +1,175 @@
+{% extends "base.html" %}
+{% block title %}{{ profile.name }} - 角色详情{% endblock %}
+{% block content %}
+
+<div class="mb-6">
+    <a href="/tasks/{{ task_id }}/characters" class="text-sm text-brand-600 hover:text-brand-800">&larr; 返回角色列表</a>
+</div>
+
+<!-- Header -->
+<div class="bg-white rounded-lg shadow-sm border border-gray-200 p-6 mb-6">
+    <div class="flex items-center justify-between">
+        <div>
+            <h1 class="text-2xl font-bold text-gray-900">{{ profile.name }}</h1>
+            <p class="text-gray-500 text-sm mt-1">{{ profile.role or '未知角色' }}</p>
+        </div>
+        <div class="text-right">
+            <div class="text-sm text-gray-500">
+                {{ '★★★★★'[:profile.importance or 1] }}{{ '☆☆☆☆☆'[:(5 - (profile.importance or 1))] }}
+            </div>
+            {% if profile.archetype %}
+            <p class="text-xs text-gray-400">原型: {{ profile.archetype }}</p>
+            {% endif %}
+        </div>
+    </div>
+    {% if profile.aliases %}
+    <div class="flex flex-wrap gap-1 mt-3">
+        {% for alias in profile.aliases %}
+        <span class="text-xs bg-gray-100 text-gray-600 px-2 py-0.5 rounded">AKA: {{ alias }}</span>
+        {% endfor %}
+    </div>
+    {% endif %}
+</div>
+
+<div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+    <!-- Physical Description -->
+    {% if profile.physical %}
+    <div class="bg-white rounded-lg shadow-sm border border-gray-200 p-5">
+        <h2 class="text-sm font-semibold text-gray-900 uppercase tracking-wide mb-3">外貌特征</h2>
+        <dl class="space-y-2 text-sm">
+            {% if profile.physical.age_estimate %}
+            <div class="flex justify-between"><dt class="text-gray-500">年龄</dt><dd class="text-gray-900">{{ profile.physical.age_estimate }}</dd></div>
+            {% endif %}
+            {% if profile.physical.gender %}
+            <div class="flex justify-between"><dt class="text-gray-500">性别</dt><dd class="text-gray-900">{{ profile.physical.gender }}</dd></div>
+            {% endif %}
+            {% if profile.physical.height %}
+            <div class="flex justify-between"><dt class="text-gray-500">身高</dt><dd class="text-gray-900">{{ profile.physical.height }}</dd></div>
+            {% endif %}
+            {% if profile.physical.appearance %}
+            <div class="flex justify-between"><dt class="text-gray-500">外貌</dt><dd class="text-gray-900">{{ profile.physical.appearance }}</dd></div>
+            {% endif %}
+        </dl>
+        {% if profile.physical.distinguishing_features %}
+        <div class="mt-3">
+            <p class="text-xs text-gray-500 mb-1">特征</p>
+            <div class="flex flex-wrap gap-1">
+                {% for f in profile.physical.distinguishing_features %}
+                <span class="text-xs bg-brand-50 text-brand-700 px-2 py-0.5 rounded">{{ f }}</span>
+                {% endfor %}
+            </div>
+        </div>
+        {% endif %}
+    </div>
+    {% endif %}
+
+    <!-- Personality -->
+    {% if profile.personality %}
+    <div class="bg-white rounded-lg shadow-sm border border-gray-200 p-5">
+        <h2 class="text-sm font-semibold text-gray-900 uppercase tracking-wide mb-3">性格</h2>
+        {% if profile.personality.traits %}
+        <div class="flex flex-wrap gap-1 mb-3">
+            {% for t in profile.personality.traits %}
+            <span class="text-xs bg-purple-50 text-purple-700 px-2 py-0.5 rounded">{{ t }}</span>
+            {% endfor %}
+        </div>
+        {% endif %}
+        {% if profile.personality.mbti_guess %}
+        <p class="text-sm text-gray-500">MBTI: <span class="text-gray-900">{{ profile.personality.mbti_guess }}</span></p>
+        {% endif %}
+        {% if profile.personality.inner_conflict %}
+        <p class="text-sm text-gray-500 mt-2">内心冲突: <span class="text-gray-900">{{ profile.personality.inner_conflict }}</span></p>
+        {% endif %}
+    </div>
+    {% endif %}
+
+    <!-- Speech -->
+    {% if profile.speech %}
+    <div class="bg-white rounded-lg shadow-sm border border-gray-200 p-5">
+        <h2 class="text-sm font-semibold text-gray-900 uppercase tracking-wide mb-3">说话方式</h2>
+        <dl class="space-y-2 text-sm">
+            {% if profile.speech.pattern %}
+            <div><dt class="text-gray-500">模式</dt><dd class="text-gray-900">{{ profile.speech.pattern }}</dd></div>
+            {% endif %}
+            {% if profile.speech.vocabulary_level %}
+            <div><dt class="text-gray-500">词汇水平</dt><dd class="text-gray-900">{{ profile.speech.vocabulary_level }}</dd></div>
+            {% endif %}
+            {% if profile.speech.accent_dialect %}
+            <div><dt class="text-gray-500">口音</dt><dd class="text-gray-900">{{ profile.speech.accent_dialect }}</dd></div>
+            {% endif %}
+        </dl>
+        {% if profile.speech.catchphrases %}
+        <div class="mt-2">
+            <p class="text-xs text-gray-500 mb-1">口头禅</p>
+            <div class="flex flex-wrap gap-1">
+                {% for cp in profile.speech.catchphrases %}
+                <span class="text-xs bg-amber-50 text-amber-700 px-2 py-0.5 rounded">{{ cp }}</span>
+                {% endfor %}
+            </div>
+        </div>
+        {% endif %}
+    </div>
+    {% endif %}
+
+    <!-- Arc -->
+    {% if profile.arc %}
+    <div class="bg-white rounded-lg shadow-sm border border-gray-200 p-5">
+        <h2 class="text-sm font-semibold text-gray-900 uppercase tracking-wide mb-3">角色弧光</h2>
+        <div class="space-y-2 text-sm">
+            {% if profile.arc.start_state %}
+            <p><span class="text-gray-500">起点:</span> {{ profile.arc.start_state }}</p>
+            {% endif %}
+            {% if profile.arc.midpoint %}
+            <p><span class="text-gray-500">中点:</span> {{ profile.arc.midpoint }}</p>
+            {% endif %}
+            {% if profile.arc.end_state %}
+            <p><span class="text-gray-500">终点:</span> {{ profile.arc.end_state }}</p>
+            {% endif %}
+        </div>
+    </div>
+    {% endif %}
+
+    <!-- Relationships -->
+    {% if profile.relationships %}
+    <div class="bg-white rounded-lg shadow-sm border border-gray-200 p-5 lg:col-span-2">
+        <h2 class="text-sm font-semibold text-gray-900 uppercase tracking-wide mb-3">人物关系</h2>
+        <div class="overflow-x-auto">
+            <table class="min-w-full divide-y divide-gray-200 text-sm">
+                <thead>
+                    <tr>
+                        <th class="text-left py-2 text-gray-500 font-medium">关系对象</th>
+                        <th class="text-left py-2 text-gray-500 font-medium">类型</th>
+                        <th class="text-left py-2 text-gray-500 font-medium">动态</th>
+                        <th class="text-left py-2 text-gray-500 font-medium">首次互动章节</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-gray-100">
+                    {% for rel in profile.relationships %}
+                    <tr>
+                        <td class="py-2 text-gray-900">{{ rel.with or rel.with_ or '-' }}</td>
+                        <td class="py-2 text-gray-600">{{ rel.type or '-' }}</td>
+                        <td class="py-2 text-gray-600">{{ rel.dynamic or '-' }}</td>
+                        <td class="py-2 text-gray-400">{{ rel.first_interaction_chapter or '-' }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+    {% endif %}
+
+    <!-- Meta -->
+    <div class="bg-white rounded-lg shadow-sm border border-gray-200 p-5 lg:col-span-2">
+        <h2 class="text-sm font-semibold text-gray-900 uppercase tracking-wide mb-3">元数据</h2>
+        <dl class="grid grid-cols-2 sm:grid-cols-4 gap-4 text-sm">
+            <div><dt class="text-gray-500">ID</dt><dd class="text-gray-900">{{ profile.character_id }}</dd></div>
+            <div><dt class="text-gray-500">首次出场</dt><dd class="text-gray-900">第{{ profile.first_appearance_chapter or '?' }}章</dd></div>
+            <div><dt class="text-gray-500">出场章节</dt><dd class="text-gray-900">{{ profile.chapters_appeared | join(', ') or '-' }}</dd></div>
+            {% if profile.casting_notes %}
+            <div><dt class="text-gray-500">选角建议</dt><dd class="text-gray-900">{{ profile.casting_notes }}</dd></div>
+            {% endif %}
+        </dl>
+    </div>
+</div>
+
+{% endblock %}

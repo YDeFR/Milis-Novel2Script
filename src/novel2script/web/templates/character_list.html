@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% block title %}角色列表 - {{ task.title or task.id }}{% endblock %}
+{% block content %}
+
+<div class="mb-6">
+    <h1 class="text-2xl font-bold text-gray-900">角色列表</h1>
+    <p class="text-gray-500 text-sm mt-1">{{ task.title or task.id }}</p>
+</div>
+
+{% if profiles %}
+<!-- Main Characters -->
+<div class="mb-8">
+    <h2 class="text-lg font-semibold text-gray-900 mb-4">主要角色</h2>
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        {% for p in profiles %}
+        {% if p.role != 'MINOR' %}
+        <a href="/tasks/{{ task_id }}/characters/{{ p.character_id }}"
+           class="block bg-white rounded-lg border border-gray-200 p-5 hover:border-brand-400
+                  hover:shadow-sm transition-all">
+            <div class="flex items-center justify-between mb-2">
+                <h3 class="font-semibold text-gray-900">{{ p.name }}</h3>
+                <span class="text-xs px-2 py-0.5 rounded-full
+                    {% if p.importance and p.importance >= 4 %}bg-red-100 text-red-700
+                    {% elif p.importance and p.importance >= 2 %}bg-blue-100 text-blue-700
+                    {% else %}bg-gray-100 text-gray-600{% endif %}">
+                    {{ '★★★★★'[:p.importance or 1] }}{{ '☆☆☆☆☆'[:(5 - (p.importance or 1))] }}
+                </span>
+            </div>
+            <p class="text-sm text-gray-500">{{ p.role or '未知角色' }}</p>
+            {% if p.archetype %}
+            <p class="text-xs text-gray-400 mt-1">原型: {{ p.archetype }}</p>
+            {% endif %}
+            {% if p.first_appearance_chapter %}
+            <p class="text-xs text-gray-400 mt-1">首次出场: 第{{ p.first_appearance_chapter }}章</p>
+            {% endif %}
+        </a>
+        {% endif %}
+        {% endfor %}
+    </div>
+</div>
+
+<!-- Minor Characters -->
+{% set minors = profiles | selectattr('role', 'equalto', 'MINOR') | list %}
+{% if minors %}
+<div>
+    <h2 class="text-lg font-semibold text-gray-900 mb-4">次要角色 / 路人</h2>
+    <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+        {% for p in minors %}
+        <a href="/tasks/{{ task_id }}/characters/{{ p.character_id }}"
+           class="block bg-white rounded-lg border border-gray-200 p-3 hover:border-gray-300
+                  transition-colors">
+            <h3 class="text-sm font-medium text-gray-700">{{ p.name }}</h3>
+            {% if p.first_appearance_chapter %}
+            <p class="text-xs text-gray-400 mt-1">第{{ p.first_appearance_chapter }}章</p>
+            {% endif %}
+        </a>
+        {% endfor %}
+    </div>
+</div>
+{% endif %}
+
+{% else %}
+<div class="text-center py-12 text-gray-400">
+    <p class="text-lg">暂无角色数据</p>
+    <p class="text-sm mt-1">管道完成后将显示角色档案</p>
+</div>
+{% endif %}
+
+{% endblock %}

@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+{% block title %}Novel2Script - 首页{% endblock %}
+{% block head %}
+<style>
+    #drop-zone.drag-over { border-color: #14b8a6; background: #f0fdfa; }
+</style>
+{% endblock %}
+{% block content %}
+
+<!-- Upload Section -->
+<div class="mb-8">
+    <h1 class="text-2xl font-bold text-gray-900 mb-2">小说转剧本</h1>
+    <p class="text-gray-500 mb-6">上传小说文件，AI 自动生成剧本初稿</p>
+
+    <div id="drop-zone"
+         class="border-2 border-dashed border-gray-300 rounded-xl p-10 text-center
+                transition-colors duration-200 cursor-pointer hover:border-brand-400">
+        <div class="text-4xl mb-3">&#128196;</div>
+        <p class="text-gray-600 mb-2">拖拽 .txt 文件到此处，或点击选择文件</p>
+        <p class="text-gray-400 text-sm">支持 UTF-8 / GBK 编码的中文小说</p>
+        <input type="file" id="file-input" accept=".txt" class="hidden">
+        <div id="upload-status" class="mt-4 hidden">
+            <div class="inline-flex items-center space-x-2 text-brand-600">
+                <svg class="animate-spin h-5 w-5" viewBox="0 0 24 24">
+                    <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4" fill="none"/>
+                    <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"/>
+                </svg>
+                <span id="upload-msg">上传中...</span>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Task List -->
+<div>
+    <h2 class="text-lg font-semibold text-gray-900 mb-4">任务列表</h2>
+    {% if tasks %}
+    <div class="bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden">
+        <table class="min-w-full divide-y divide-gray-200">
+            <thead class="bg-gray-50">
+                <tr>
+                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">文件</th>
+                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">状态</th>
+                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">进度</th>
+                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">时间</th>
+                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">操作</th>
+                </tr>
+            </thead>
+            <tbody class="divide-y divide-gray-200">
+                {% for t in tasks %}
+                <tr class="hover:bg-gray-50">
+                    <td class="px-4 py-3 text-sm font-medium text-gray-900 max-w-xs truncate">
+                        {{ t.title or t.id }}
+                    </td>
+                    <td class="px-4 py-3">
+                        {% if t.status == 'queued' %}
+                        <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-gray-100 text-gray-600">等待中</span>
+                        {% elif t.status == 'running' %}
+                        <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-blue-100 text-blue-700">转换中</span>
+                        {% elif t.status == 'complete' %}
+                        <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-green-100 text-green-700">已完成</span>
+                        {% elif t.status == 'failed' %}
+                        <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-red-100 text-red-700">失败</span>
+                        {% endif %}
+                    </td>
+                    <td class="px-4 py-3 text-sm text-gray-500">
+                        {{ t.stage or '-' }}
+                    </td>
+                    <td class="px-4 py-3 text-sm text-gray-400">
+                        {{ t.created_at[:16] if t.created_at else '-' }}
+                    </td>
+                    <td class="px-4 py-3 text-sm space-x-2">
+                        <a href="/tasks/{{ t.id }}" class="text-brand-600 hover:text-brand-800">详情</a>
+                        {% if t.status == 'complete' %}
+                        <a href="/tasks/{{ t.id }}/script" class="text-brand-600 hover:text-brand-800">剧本</a>
+                        <a href="/tasks/{{ t.id }}/review" class="text-brand-600 hover:text-brand-800">审查</a>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <div class="text-center py-12 text-gray-400">
+        <p class="text-lg">暂无任务</p>
+        <p class="text-sm mt-1">上传一个 .txt 小说文件开始转换</p>
+    </div>
+    {% endif %}
+</div>
+
+{% endblock %}
+{% block scripts %}
+<script src="/static/js/upload.js"></script>
+{% endblock %}

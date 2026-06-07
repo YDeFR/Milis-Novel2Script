@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}Novel2Script{% endblock %}</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        brand: {
+                            50: '#f0fdfa',
+                            100: '#ccfbf1',
+                            200: '#99f6e4',
+                            300: '#5eead4',
+                            400: '#2dd4bf',
+                            500: '#14b8a6',
+                            600: '#0d9488',
+                            700: '#0f766e',
+                            800: '#115e59',
+                            900: '#134e4a',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    {% block head %}{% endblock %}
+</head>
+<body class="bg-gray-50 min-h-screen">
+    <!-- Navigation -->
+    <nav class="bg-white border-b border-gray-200 shadow-sm">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="flex justify-between h-14">
+                <div class="flex items-center space-x-6">
+                    <a href="/" class="text-lg font-bold text-brand-700">Novel2Script</a>
+                    {% if task_id %}
+                    <div class="hidden sm:flex items-center space-x-3 text-sm">
+                        <span class="text-gray-400">/</span>
+                        <a href="/tasks/{{ task_id }}" class="text-gray-600 hover:text-brand-600">任务</a>
+                        {% if task and task.status == 'complete' %}
+                        <span class="text-gray-400">/</span>
+                        <a href="/tasks/{{ task_id }}/script" class="text-gray-600 hover:text-brand-600">剧本</a>
+                        <span class="text-gray-400">/</span>
+                        <a href="/tasks/{{ task_id }}/characters" class="text-gray-600 hover:text-brand-600">角色</a>
+                        <span class="text-gray-400">/</span>
+                        <a href="/tasks/{{ task_id }}/review" class="text-gray-600 hover:text-brand-600">审查</a>
+                        {% endif %}
+                    </div>
+                    {% endif %}
+                </div>
+                <div class="flex items-center space-x-3">
+                    <a href="/" class="text-sm text-gray-500 hover:text-brand-600">首页</a>
+                </div>
+            </div>
+        </div>
+    </nav>
+
+    <!-- Page content -->
+    <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+        {% block content %}{% endblock %}
+    </main>
+
+    <!-- Flash/toast container -->
+    <div id="toast-container" class="fixed bottom-4 right-4 z-50 space-y-2"></div>
+
+    {% block scripts %}{% endblock %}
+</body>
+</html>

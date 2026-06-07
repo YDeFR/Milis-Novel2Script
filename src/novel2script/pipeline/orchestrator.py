@@ -10,7 +10,7 @@ import json
 import logging
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 from novel2script.llm.provider import LLMProvider
 from novel2script.models.setting import SettingLibrary
@@ -35,6 +35,7 @@ class PipelineOrchestrator:
         llm: LLMProvider,
         config: Optional[dict[str, Any]] = None,
         checkpoint_dir: Optional[str] = None,
+        progress_callback: Optional[Callable[[str, str, str], None]] = None,
     ):
         self.llm = llm
         self.config = config or {}
@@ -42,12 +43,21 @@ class PipelineOrchestrator:
             checkpoint_dir
             or self.config.get("checkpoint", {}).get("checkpoint_dir", "checkpoints")
         )
+        self.progress_callback = progress_callback
         self.state: dict[str, Any] = {
             "pipeline_version": "0.1.0",
             "started_at": None,
             "stages": {},
         }
         self._data: dict[str, Any] = {}
+
+    def _notify_progress(self, stage: str, status: str, message: str) -> None:
+        """Notify progress callback if set. Failures in callback are silently ignored."""
+        if self.progress_callback:
+            try:
+                self.progress_callback(stage, status, message)
+            except Exception:
+                pass
 
     # ------------------------------------------------------------------
     # Checkpoint management
@@ -452,57 +462,80 @@ class PipelineOrchestrator:
             # Stage 0: Preprocessing
             if not self.stage_completed("stage0"):
                 logger.info("=== Stage 0: Text Preprocessing & Typo Check ===")
+                self._notify_progress("stage0", "started", "Text preprocessing & typo check")
                 self.run_stage0(input_file, skip=skip_typo)
                 # Save the cleaned full-text novel
                 self._save_cleaned_novel(resolved_output_dir)
+                self._notify_progress("stage0", "completed", "Text preprocessing complete")
             else:
                 logger.info("Stage 0 already completed, skipping")
+                self._notify_progress("stage0", "completed", "Skipped (already done)")
 
             # Stage 1: Chapter segmentation
             if not self.stage_completed("stage1"):
                 logger.info("=== Stage 1: Chapter Segmentation ===")
+                self._notify_progress("stage1", "started", "Chapter segmentation")
                 self.run_stage1()
+                self._notify_progress("stage1", "completed", "Chapter segmentation complete")
             else:
                 logger.info("Stage 1 already completed, skipping")
+                self._notify_progress("stage1", "completed", "Skipped (already done)")
 
             # Stage 2: Character extraction
             if not self.stage_completed("stage2") or update_mode:
                 logger.info("=== Stage 2: Character Extraction & Validation ===")
+                self._notify_progress("stage2", "started", "Character extraction & validation")
                 self.run_stage2(start_chapter=start_chapter)
+                self._notify_progress("stage2", "completed", "Character extraction complete")
             else:
                 logger.info("Stage 2 already completed, skipping")
+                self._notify_progress("stage2", "completed", "Skipped (already done)")
 
             # Stage 3: Setting & plot analysis
             if not self.stage_completed("stage3"):
                 logger.info("=== Stage 3: Setting & Plot Analysis ===")
+                self._notify_progress("stage3", "started", "Setting & plot analysis")
                 self.run_stage3()
+                self._notify_progress("stage3", "completed", "Setting analysis complete")
             else:
                 logger.info("Stage 3 already completed, skipping")
+                self._notify_progress("stage3", "completed", "Skipped (already done)")
 
             # Stage 4: Scene conversion
             if not self.stage_completed("stage4") or update_mode:
                 logger.info("=== Stage 4: Scene Conversion ===")
+                self._notify_progress("stage4", "started", "Scene conversion")
                 self.run_stage4(start_chapter=start_chapter)
+                self._notify_progress("stage4", "completed", "Scene conversion complete")
             else:
                 logger.info("Stage 4 already completed, skipping")
+                self._notify_progress("stage4", "completed", "Skipped (already done)")
 
             # Stage 5: Cross-validation
             if not self.stage_completed("stage5"):
                 logger.info("=== Stage 5: Cross-Validation ===")
+                self._notify_progress("stage5", "started", "Cross-validation")
                 self.run_stage5()
+                self._notify_progress("stage5", "completed", "Cross-validation complete")
             else:
                 logger.info("Stage 5 already completed, skipping")
+                self._notify_progress("stage5", "completed", "Skipped (already done)")
 
             # Stage 6: Episode assembly
             if not self.stage_completed("stage6"):
                 logger.info("=== Stage 6: Episode Assembly ===")
+                self._notify_progress("stage6", "started", "Episode assembly")
                 self.run_stage6()
+                self._notify_progress("stage6", "completed", "Episode assembly complete")
             else:
                 logger.info("Stage 6 already completed, skipping")
+                self._notify_progress("stage6", "completed", "Skipped (already done)")
 
             # Stage 7: Serialization
             logger.info("=== Stage 7: YAML Serialization ===")
+            self._notify_progress("stage7", "started", "YAML serialization")
             output = self.run_stage7(output_dir)
+            self._notify_progress("stage7", "completed", "Output complete")
 
             # Add cleaned_novel to output_files if it exists
             from pathlib import Path
@@ -515,6 +548,7 @@ class PipelineOrchestrator:
 
         except Exception as e:
             logger.error("Pipeline failed: %s", e, exc_info=True)
+            self._notify_progress("pipeline", "failed", str(e))
             raise
 
     def _build_metadata(self) -> dict[str, Any]:

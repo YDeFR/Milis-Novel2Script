@@ -1,0 +1,248 @@
+{% extends "base.html" %}
+{% block title %}{{ task.title or task.id }} - 任务详情{% endblock %}
+{% block content %}
+
+<!-- Header -->
+<div class="mb-6">
+    <div class="flex items-center justify-between">
+        <div>
+            <h1 class="text-2xl font-bold text-gray-900">{{ task.title or task.id }}</h1>
+            <p class="text-gray-500 text-sm mt-1">ID: {{ task.id }}</p>
+        </div>
+        <div>
+            {% if task.status == 'queued' %}
+            <button id="start-btn"
+                    class="px-4 py-2 bg-brand-500 text-white rounded-lg hover:bg-brand-600
+                           font-medium text-sm transition-colors"
+                    onclick="startPipeline()">
+                开始转换
+            </button>
+            {% elif task.status == 'failed' %}
+            <button id="start-btn"
+                    class="px-4 py-2 bg-brand-500 text-white rounded-lg hover:bg-brand-600
+                           font-medium text-sm transition-colors"
+                    onclick="startPipeline()">
+                重新运行
+            </button>
+            {% endif %}
+        </div>
+    </div>
+    <div class="flex items-center space-x-4 mt-2">
+        <span id="status-badge" class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium
+            {% if task.status == 'queued' %}bg-gray-100 text-gray-600
+            {% elif task.status == 'running' %}bg-blue-100 text-blue-700
+            {% elif task.status == 'complete' %}bg-green-100 text-green-700
+            {% elif task.status == 'failed' %}bg-red-100 text-red-700
+            {% endif %}">
+            {% if task.status == 'queued' %}等待中
+            {% elif task.status == 'running' %}转换中
+            {% elif task.status == 'complete' %}已完成
+            {% elif task.status == 'failed' %}失败
+            {% endif %}
+        </span>
+        {% if task.error %}
+        <span class="text-sm text-red-600">{{ task.error }}</span>
+        {% endif %}
+    </div>
+</div>
+
+<!-- 8-Stage Progress Stepper -->
+<div class="bg-white rounded-lg shadow-sm border border-gray-200 p-6 mb-6">
+    <h2 class="text-lg font-semibold text-gray-900 mb-4">管道进度</h2>
+    <div class="space-y-3" id="stage-stepper">
+        {% set stages = [
+            ('stage0', 'Stage 0', '文本预处理与错别字检查'),
+            ('stage1', 'Stage 1', '章节分割'),
+            ('stage2', 'Stage 2', '角色系统'),
+            ('stage3', 'Stage 3', '场景与情节分析'),
+            ('stage4', 'Stage 4', '场景转换'),
+            ('stage5', 'Stage 5', '交叉验证'),
+            ('stage6', 'Stage 6', '剧集组装'),
+            ('stage7', 'Stage 7', 'YAML 序列化输出'),
+        ] %}
+        {% for sid, label, desc in stages %}
+        <div class="flex items-center space-x-4 stage-row" data-stage="{{ sid }}">
+            <div class="stage-indicator flex-shrink-0 w-8 h-8 rounded-full flex items-center justify-center
+                        text-sm font-medium bg-gray-100 text-gray-400">
+                {{ loop.index }}
+            </div>
+            <div class="flex-1 min-w-0">
+                <p class="text-sm font-medium text-gray-700 stage-label">{{ label }}</p>
+                <p class="text-xs text-gray-400 stage-desc">{{ desc }}</p>
+            </div>
+            <div class="stage-status flex-shrink-0 text-xs text-gray-400">等待中</div>
+        </div>
+        {% endfor %}
+    </div>
+</div>
+
+<!-- Log panel -->
+<div class="bg-white rounded-lg shadow-sm border border-gray-200 p-6 mb-6">
+    <h2 class="text-lg font-semibold text-gray-900 mb-4">日志</h2>
+    <div id="log-panel" class="bg-gray-900 text-gray-300 rounded-lg p-4 font-mono text-xs
+                max-h-64 overflow-y-auto space-y-1">
+        <div class="text-gray-500">等待管道启动...</div>
+    </div>
+</div>
+
+<!-- Navigation to results -->
+<div id="result-links" class="{% if task.status != 'complete' %}hidden{% endif %}">
+    <h2 class="text-lg font-semibold text-gray-900 mb-4">查看结果</h2>
+    <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <a href="/tasks/{{ task.id }}/script"
+           class="flex items-center space-x-3 p-4 bg-white rounded-lg border border-gray-200
+                  hover:border-brand-400 hover:shadow-sm transition-all">
+            <span class="text-2xl">&#127917;</span>
+            <div>
+                <p class="font-medium text-gray-900">剧本查看器</p>
+                <p class="text-sm text-gray-500">剧集、场景、节拍</p>
+            </div>
+        </a>
+        <a href="/tasks/{{ task.id }}/characters"
+           class="flex items-center space-x-3 p-4 bg-white rounded-lg border border-gray-200
+                  hover:border-brand-400 hover:shadow-sm transition-all">
+            <span class="text-2xl">&#128100;</span>
+            <div>
+                <p class="font-medium text-gray-900">角色列表</p>
+                <p class="text-sm text-gray-500">人物档案与关系</p>
+            </div>
+        </a>
+        <a href="/tasks/{{ task.id }}/review"
+           class="flex items-center space-x-3 p-4 bg-white rounded-lg border border-gray-200
+                  hover:border-brand-400 hover:shadow-sm transition-all">
+            <span class="text-2xl">&#128221;</span>
+            <div>
+                <p class="font-medium text-gray-900">审查面板</p>
+                <p class="text-sm text-gray-500">复核 AI 生成的笔记</p>
+            </div>
+        </a>
+    </div>
+</div>
+
+{% endblock %}
+{% block scripts %}
+<script src="/static/js/sse.js"></script>
+<script>
+    const taskId = "{{ task.id }}";
+    const taskStatus = "{{ task.status }}";
+
+    // If task is already running, connect SSE immediately
+    if (taskStatus === 'running') {
+        connectSSE(taskId);
+    }
+
+    // Show result links if already complete
+    if (taskStatus === 'complete') {
+        document.getElementById('result-links').classList.remove('hidden');
+    }
+
+    async function startPipeline() {
+        const btn = document.getElementById('start-btn');
+        btn.disabled = true;
+        btn.textContent = '启动中...';
+
+        try {
+            const res = await fetch(`/api/tasks/${taskId}/start`, { method: 'POST' });
+            if (!res.ok) {
+                const err = await res.json();
+                alert('启动失败: ' + err.detail);
+                btn.disabled = false;
+                btn.textContent = '开始转换';
+                return;
+            }
+            btn.textContent = '运行中...';
+            updateStatusBadge('running', '转换中');
+            connectSSE(taskId);
+        } catch (e) {
+            alert('启动失败: ' + e.message);
+            btn.disabled = false;
+            btn.textContent = '开始转换';
+        }
+    }
+
+    function updateStatusBadge(status, text) {
+        const badge = document.getElementById('status-badge');
+        badge.textContent = text;
+        badge.className = 'inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium';
+        const map = {
+            'queued': 'bg-gray-100 text-gray-600',
+            'running': 'bg-blue-100 text-blue-700',
+            'complete': 'bg-green-100 text-green-700',
+            'failed': 'bg-red-100 text-red-700',
+        };
+        badge.className += ' ' + (map[status] || '');
+    }
+
+    function addLog(msg, cls) {
+        const panel = document.getElementById('log-panel');
+        const div = document.createElement('div');
+        div.className = cls || 'text-gray-300';
+        div.textContent = new Date().toLocaleTimeString() + '  ' + msg;
+        panel.appendChild(div);
+        panel.scrollTop = panel.scrollHeight;
+    }
+
+    // SSE event handlers
+    window._sseHandlers = {
+        stage_started: function(data) {
+            updateStage(data.stage, 'running', '运行中...');
+            addLog('[' + data.stage + '] ' + data.message, 'text-blue-400');
+        },
+        stage_completed: function(data) {
+            updateStage(data.stage, 'done', '完成');
+            addLog('[' + data.stage + '] ' + data.message, 'text-green-400');
+        },
+        stage_failed: function(data) {
+            updateStage(data.stage, 'failed', '失败');
+            addLog('[' + data.stage + '] ' + data.message, 'text-red-400');
+        },
+        pipeline_started: function(data) {
+            addLog('管道启动', 'text-yellow-400');
+            updateStatusBadge('running', '转换中');
+        },
+        pipeline_complete: function(data) {
+            updateStatusBadge('complete', '已完成');
+            addLog('管道完成! 输出: ' + data.output_dir, 'text-green-400');
+            addLog('待复核笔记: ' + (data.review_count || 0) + ' 条', 'text-yellow-400');
+            document.getElementById('result-links').classList.remove('hidden');
+            const btn = document.getElementById('start-btn');
+            if (btn) { btn.style.display = 'none'; }
+        },
+        pipeline_failed: function(data) {
+            updateStatusBadge('failed', '失败');
+            addLog('管道失败: ' + data.error, 'text-red-400');
+            const btn = document.getElementById('start-btn');
+            if (btn) {
+                btn.disabled = false;
+                btn.textContent = '重新运行';
+            }
+        }
+    };
+
+    function updateStage(stageId, status, text) {
+        const row = document.querySelector(`.stage-row[data-stage="${stageId}"]`);
+        if (!row) return;
+        const indicator = row.querySelector('.stage-indicator');
+        const statusEl = row.querySelector('.stage-status');
+
+        indicator.classList.remove('bg-gray-100', 'text-gray-400', 'bg-blue-100', 'text-blue-600',
+                                   'bg-green-100', 'text-green-600', 'bg-red-100', 'text-red-600');
+
+        if (status === 'running') {
+            indicator.classList.add('bg-blue-100', 'text-blue-600');
+            indicator.innerHTML = '<svg class="animate-spin h-4 w-4" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4" fill="none"/><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"/></svg>';
+        } else if (status === 'done') {
+            indicator.classList.add('bg-green-100', 'text-green-600');
+            indicator.innerHTML = '&#10003;';
+        } else if (status === 'failed') {
+            indicator.classList.add('bg-red-100', 'text-red-600');
+            indicator.innerHTML = '&#10007;';
+        }
+
+        statusEl.textContent = text;
+        if (status === 'running') statusEl.className = 'stage-status flex-shrink-0 text-xs text-blue-600';
+        else if (status === 'done') statusEl.className = 'stage-status flex-shrink-0 text-xs text-green-600';
+        else if (status === 'failed') statusEl.className = 'stage-status flex-shrink-0 text-xs text-red-600';
+    }
+</script>
+{% endblock %}

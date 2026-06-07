@@ -1,0 +1,204 @@
+{% extends "base.html" %}
+{% block title %}审查面板 - {{ task.title or task.id }}{% endblock %}
+{% block content %}
+
+<div class="mb-6">
+    <div class="flex items-center justify-between">
+        <div>
+            <h1 class="text-2xl font-bold text-gray-900">审查面板</h1>
+            <p class="text-gray-500 text-sm mt-1">{{ task.title or task.id }}</p>
+        </div>
+        <div id="review-summary" class="text-sm text-gray-500">加载中...</div>
+    </div>
+</div>
+
+<!-- Filters -->
+<div class="bg-white rounded-lg shadow-sm border border-gray-200 p-4 mb-6">
+    <div class="flex flex-wrap gap-3 items-center">
+        <span class="text-sm font-medium text-gray-700">筛选:</span>
+        <select id="filter-severity" class="text-sm border border-gray-300 rounded px-2 py-1" onchange="applyFilters()">
+            <option value="all">所有严重程度</option>
+            <option value="critical">严重</option>
+            <option value="major">重要</option>
+            <option value="minor">次要</option>
+        </select>
+        <select id="filter-category" class="text-sm border border-gray-300 rounded px-2 py-1" onchange="applyFilters()">
+            <option value="all">所有分类</option>
+        </select>
+        <select id="filter-status" class="text-sm border border-gray-300 rounded px-2 py-1" onchange="applyFilters()">
+            <option value="pending">待处理</option>
+            <option value="all">全部状态</option>
+            <option value="accepted">已接受</option>
+            <option value="rejected">已拒绝</option>
+        </select>
+        <span id="filter-count" class="text-xs text-gray-400"></span>
+    </div>
+</div>
+
+<!-- Notes list -->
+<div id="notes-container" class="space-y-4">
+    <div class="text-center py-12 text-gray-400">加载中...</div>
+</div>
+
+{% endblock %}
+{% block scripts %}
+<script src="/static/js/review.js"></script>
+<script>
+    const taskId = "{{ task.id }}";
+    let allNotes = [];
+    let counts = {};
+
+    async function loadNotes() {
+        try {
+            const res = await fetch(`/api/tasks/${taskId}/review/notes`);
+            if (!res.ok) {
+                document.getElementById('notes-container').innerHTML =
+                    '<div class="text-center py-12 text-gray-400">剧本尚未生成，无法加载审查笔记。</div>';
+                return;
+            }
+            const data = await res.json();
+            allNotes = data.notes || [];
+            counts = data.counts || {};
+
+            // Update summary
+            document.getElementById('review-summary').innerHTML =
+                `<span class="text-green-600">已接受: ${counts.accepted || 0}</span>  ` +
+                `<span class="text-red-600">已拒绝: ${counts.rejected || 0}</span>  ` +
+                `<span class="text-yellow-600">待处理: ${counts.pending || 0}</span>`;
+
+            // Populate category filter
+            const catSelect = document.getElementById('filter-category');
+            const cats = data.by_category || {};
+            // Preserve "all" option, add categories
+            while (catSelect.options.length > 1) catSelect.remove(1);
+            for (const [cat, count] of Object.entries(cats)) {
+                const opt = document.createElement('option');
+                opt.value = cat;
+                opt.textContent = `${cat} (${count})`;
+                catSelect.appendChild(opt);
+            }
+
+            applyFilters();
+        } catch (e) {
+            document.getElementById('notes-container').innerHTML =
+                '<div class="text-center py-12 text-red-400">加载失败: ' + e.message + '</div>';
+        }
+    }
+
+    function applyFilters() {
+        const sevFilter = document.getElementById('filter-severity').value;
+        const catFilter = document.getElementById('filter-category').value;
+        const statusFilter = document.getElementById('filter-status').value;
+
+        let filtered = allNotes;
+        if (sevFilter !== 'all') filtered = filtered.filter(n => n.severity === sevFilter);
+        if (catFilter !== 'all') filtered = filtered.filter(n => n.category === catFilter);
+        if (statusFilter !== 'all') filtered = filtered.filter(n => (n.resolution || 'pending') === statusFilter);
+
+        document.getElementById('filter-count').textContent = `显示 ${filtered.length} / ${allNotes.length} 条`;
+        renderNotes(filtered);
+    }
+
+    function renderNotes(notes) {
+        const container = document.getElementById('notes-container');
+        if (notes.length === 0) {
+            container.innerHTML = '<div class="text-center py-12 text-gray-400">没有匹配的审查笔记</div>';
+            return;
+        }
+
+        container.innerHTML = notes.map((note, i) => {
+            const origIdx = allNotes.indexOf(note);
+            const severityColors = {
+                critical: 'border-red-300 bg-red-50',
+                major: 'border-yellow-300 bg-yellow-50',
+                minor: 'border-gray-200 bg-white',
+            };
+            const severityBadge = {
+                critical: 'bg-red-100 text-red-700',
+                major: 'bg-yellow-100 text-yellow-700',
+                minor: 'bg-gray-100 text-gray-600',
+            };
+            const sev = note.severity || 'major';
+            const res = note.resolution || 'pending';
+            const isResolved = res !== 'pending';
+
+            return `
+            <div class="rounded-lg border shadow-sm p-5 transition-opacity ${severityColors[sev] || severityColors.major}"
+                 id="note-${origIdx}">
+                <div class="flex items-start justify-between mb-3">
+                    <div class="flex items-center space-x-2">
+                        <span class="text-xs px-2 py-0.5 rounded font-medium ${severityBadge[sev]}">
+                            ${sev.toUpperCase()}
+                        </span>
+                        <span class="text-xs text-gray-500">${escHtml(note.category || 'unknown')}</span>
+                        ${note.location ? `<span class="text-xs text-gray-400">${escHtml(note.location)}</span>` : ''}
+                        ${isResolved ? `<span class="text-xs px-2 py-0.5 rounded ${res === 'accepted' ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}">${res === 'accepted' ? '已接受' : '已拒绝'}</span>` : ''}
+                    </div>
+                    ${!isResolved ? `
+                    <div class="flex items-center space-x-2">
+                        <button onclick="resolveNote(${origIdx}, 'accept')"
+                                class="text-xs px-3 py-1 bg-green-500 text-white rounded hover:bg-green-600 transition-colors">
+                            接受
+                        </button>
+                        <button onclick="resolveNote(${origIdx}, 'reject')"
+                                class="text-xs px-3 py-1 bg-red-500 text-white rounded hover:bg-red-600 transition-colors">
+                            拒绝
+                        </button>
+                        <button onclick="resolveNote(${origIdx}, 'skip')"
+                                class="text-xs px-3 py-1 bg-gray-200 text-gray-600 rounded hover:bg-gray-300 transition-colors">
+                            跳过
+                        </button>
+                    </div>` : ''}
+                </div>
+                <p class="text-sm text-gray-900 mb-2">${escHtml(note.description || '')}</p>
+                <p class="text-xs text-gray-500">建议: ${escHtml(note.suggestion || '')}</p>
+            </div>`;
+        }).join('');
+    }
+
+    async function resolveNote(idx, action) {
+        const noteEl = document.getElementById(`note-${idx}`);
+        try {
+            const res = await fetch(`/api/tasks/${taskId}/review/${idx}`, {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({action: action}),
+            });
+            if (!res.ok) {
+                const err = await res.json();
+                alert('操作失败: ' + err.detail);
+                return;
+            }
+            const data = await res.json();
+            // Update local counts
+            counts = data.counts || counts;
+            // Update note state
+            const note = allNotes[idx];
+            if (note) {
+                note.resolution = action === 'skip' ? 'pending' : action + 'ed';
+            }
+            // Animate out then re-render
+            if (noteEl) {
+                noteEl.style.opacity = '0';
+                noteEl.style.transition = 'opacity 0.3s';
+                setTimeout(() => applyFilters(), 300);
+            }
+            // Update summary
+            document.getElementById('review-summary').innerHTML =
+                `<span class="text-green-600">已接受: ${counts.accepted || 0}</span>  ` +
+                `<span class="text-red-600">已拒绝: ${counts.rejected || 0}</span>  ` +
+                `<span class="text-yellow-600">待处理: ${counts.pending || 0}</span>`;
+        } catch (e) {
+            alert('操作失败: ' + e.message);
+        }
+    }
+
+    function escHtml(s) {
+        if (!s) return '';
+        return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    }
+
+    // Initialize
+    loadNotes();
+</script>
+{% endblock %}
