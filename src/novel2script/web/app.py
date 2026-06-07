@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
+import asyncio
+import logging
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
+
+logger = logging.getLogger(__name__)
 
 
 def create_app(tasks_dir: str = "./tasks") -> FastAPI:
@@ -29,22 +34,40 @@ def create_app(tasks_dir: str = "./tasks") -> FastAPI:
     event_manager = EventManager()
     task_manager = TaskManager(tasks_dir=tasks_dir, event_manager=event_manager)
 
-    app = FastAPI(
-        title="Novel2Script",
-        description="AI-powered novel-to-script conversion web interface",
-        version="0.1.0",
-    )
+    # Set event loop on startup (using lifespan when available, on_event as fallback)
+    try:
+        # Preferred: lifespan context manager (FastAPI 0.93+)
+        @asynccontextmanager
+        async def _lifespan(app: FastAPI):
+            event_manager.set_loop(asyncio.get_running_loop())
+            logger.info("Web application started")
+            yield
+            logger.info("Web application shutting down")
+
+        app = FastAPI(
+            title="Novel2Script",
+            description="AI-powered novel-to-script conversion web interface",
+            version="0.1.0",
+            lifespan=_lifespan,
+        )
+    except TypeError:
+        # Fallback: on_event (deprecated but widely supported)
+        logger.warning("lifespan not supported, falling back to on_event")
+        app = FastAPI(
+            title="Novel2Script",
+            description="AI-powered novel-to-script conversion web interface",
+            version="0.1.0",
+        )
+
+        @app.on_event("startup")
+        async def _startup() -> None:
+            event_manager.set_loop(asyncio.get_running_loop())
+            logger.info("Web application started")
 
     # Store services on app state for route access
     app.state.event_manager = event_manager
     app.state.task_manager = task_manager
     app.state.templates_dir = templates_dir
-
-    # Set event loop on startup
-    @app.on_event("startup")
-    async def _startup() -> None:
-        import asyncio
-        event_manager.set_loop(asyncio.get_running_loop())
 
     # Mount static files
     if static_dir.exists():

@@ -382,7 +382,7 @@ def review(
 
 @app.command()
 def web(
-    host: str = typer.Option("127.0.0.1", "--host", "-h", help="Bind address"),
+    host: str = typer.Option("127.0.0.1", "--host", help="Bind address"),
     port: int = typer.Option(8000, "--port", "-p", help="Bind port"),
     tasks_dir: str = typer.Option("./tasks", "--tasks-dir", help="Task storage directory"),
 ) -> None:
@@ -398,11 +398,24 @@ def web(
         console.print("[red]Error:[/red] uvicorn not installed. Run: pip install novel2script[web]")
         raise typer.Exit(1)
 
-    from novel2script.web import create_app
+    try:
+        from novel2script.web import create_app
 
-    app = create_app(tasks_dir=tasks_dir)
+        app = create_app(tasks_dir=tasks_dir)
+    except Exception as e:
+        console.print(f"[red]Error:[/red] Failed to create web application: {e}")
+        console.print_exception()
+        raise typer.Exit(1)
+
     console.print(f"[bold green]Novel2Script Web[/bold green] starting at http://{host}:{port}")
-    uvicorn.run(app, host=host, port=port, log_level="info")
+    try:
+        uvicorn.run(app, host=host, port=port, log_level="info")
+    except KeyboardInterrupt:
+        console.print("\n[yellow]Server stopped.[/yellow]")
+    except Exception as e:
+        console.print(f"[red]Error:[/red] Server failed to start: {e}")
+        console.print_exception()
+        raise typer.Exit(1)
 
 
 @app.command()

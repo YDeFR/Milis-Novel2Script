@@ -115,6 +115,10 @@ output/
 - [YAML Schema 文档](docs/schema.md) — 输出格式详细说明与设计原理
 - [AI 短剧生产指南](docs/ai-short-drama.md) — 可选的高级用法：将剧本初稿用于 AI 短剧制作
 
+## 演示视频
+
+【Novel2Script】 https://www.bilibili.com/video/BV1nGEb6YEAr/?share_source=copy_web&vd_source=4257a3df884f875da673bfa3e549f7e3
+
 ## 许可证
 
 MIT

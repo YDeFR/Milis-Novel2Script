@@ -39,8 +39,8 @@ echo.
 echo [INFO] Checking dependencies...
 %PYTHON% -c "import novel2script" 2>nul
 if errorlevel 1 (
-    echo [INFO] Installing dependencies (including web extras)...
-    %PYTHON% -m pip install -e ".[web]" -q
+    echo [INFO] Installing dependencies including web extras...
+    %PYTHON% -m pip install -e ".[web]"
     if errorlevel 1 (
         echo [ERROR] Install failed. Run manually: pip install -e ".[web]"
         pause
@@ -55,7 +55,7 @@ if errorlevel 1 (
 %PYTHON% -c "import fastapi, uvicorn" 2>nul
 if errorlevel 1 (
     echo [INFO] Installing web dependencies...
-    %PYTHON% -m pip install -e ".[web]" -q
+    %PYTHON% -m pip install -e ".[web]"
     if errorlevel 1 (
         echo [ERROR] Web deps install failed. Run: pip install -e ".[web]"
         pause
@@ -64,29 +64,19 @@ if errorlevel 1 (
     echo [OK] Web dependencies installed
 )
 
-:: Collect extra args (pass through to novel2script web)
-set "EXTRA_ARGS="
-:parse_args
-if "%~1"=="" goto :done_parsing
-set "EXTRA_ARGS=!EXTRA_ARGS! %~1"
-shift
-goto :parse_args
-:done_parsing
+:: Build extra args (pass through to novel2script web)
+set "EXTRA_ARGS=%*"
 
-:: Resolve default host:port
-set "HOST=127.0.0.1"
-set "PORT=8000"
-
-echo !EXTRA_ARGS! | findstr /c:"--host" >nul 2>&1
-if errorlevel 1 if "!EXTRA_ARGS!"=="" set "EXTRA_ARGS=--host 127.0.0.1 --port 8000"
+:: Defaults if no args provided
+if "%*"=="" set "EXTRA_ARGS=--host 127.0.0.1 --port 8000"
 
 echo.
 echo [INFO] Starting web server...
 echo.
-echo   Open in browser: http://%HOST%:%PORT%
+echo   Open in browser: http://127.0.0.1:8000
 echo   Press Ctrl+C to stop
 echo.
 
-%PYTHON% -m novel2script web !EXTRA_ARGS!
+%PYTHON% -m novel2script web %EXTRA_ARGS%
 
 pause
