@@ -8,9 +8,10 @@ metadata:
   tool_version: "0.1.0"
   source_file: "examples/sample_novel.txt"
   adaptation_notes:
-    - "AI 自动转换"
-    - "将叙述视角改为客观视角"
-    - "内心独白转换为动作暗示"
+    - "AI 辅助生成，人类作者请审阅编辑"
+    - "将第一人称叙述改为第三人称客观视角"
+    - "内心独白转换为动作暗示或对白"
+    - "支线情节已精简，聚焦主线"
 
 character_roster:
   characters:
@@ -148,16 +149,29 @@ episodes:
     estimated_duration_sec: 420
     scenes: []
 
+review_notes:
+  - severity: critical
+    category: character_uncertainty
+    description: "场景 ch2_sc1 中的'守城卫兵'未在角色档案中定义"
+    suggestion: "请确认是否需要为该角色补充档案，或将其标记为次要角色"
+    location: "ch2_sc1"
+  - severity: major
+    category: ai_inference
+    description: "王凌的对白'终于回来了'由 AI 从内心独白转换，可能与原意有出入"
+    suggestion: "请确认这句台词是否符合角色当时的心理状态"
+    location: "ch1_sc1 beat 2"
+  - severity: minor
+    category: missing_info
+    description: "废弃祠堂的场景描述来自 AI 推断，原文未详细描述"
+    suggestion: "建议补充该场景的更多细节，以便 AI 生成更准确的画面"
+    location: "setting: abandoned_shrine"
+
 production_notes:
   estimated_total_duration_min: 17
-  estimated_budget_tier: low
   actor_count: 6
   location_count: 5
-  vfx_complexity: none
-  producibility_score: 8
   notes:
     - "Total estimated duration: 17 minutes"
     - "Actors needed: 6"
     - "Locations: 5"
     - "Episodes: 2 (4 scenes)"
-    - "Low budget, suitable for quick production"

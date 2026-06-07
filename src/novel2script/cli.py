@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import sys
 from pathlib import Path
 from typing import Optional
@@ -21,7 +22,7 @@ from novel2script.utils.logging import setup_logging
 
 app = typer.Typer(
     name="novel2script",
-    help="AI-powered novel-to-script conversion tool",
+    help="AI-assisted script draft tool for novel authors",
     add_completion=False,
 )
 
@@ -81,7 +82,9 @@ def convert(
         False, "--update", help="Incremental update: load existing profiles and only process new chapters",
     ),
 ) -> None:
-    """Convert a novel text file to a structured screenplay.
+    """Convert a novel text file to a structured screenplay first draft.
+
+    Produces an editable YAML script for the author to review and refine.
 
     Example:
         novel2script convert my_novel.txt -o output/
@@ -105,11 +108,11 @@ def convert(
 
     # Setup LLM
     llm_config = config.get("llm", {})
-    effective_api_key = api_key or llm_config.get("api_key")
+    effective_api_key = api_key or llm_config.get("api_key") or os.environ.get("OPENAI_API_KEY") or os.environ.get("DEEPSEEK_API_KEY")
     effective_api_base = api_base or llm_config.get("api_base")
 
     if not dry_run and not effective_api_key:
-        console.print("[red]Error:[/red] No API key provided. Set OPENAI_API_KEY env var, use --api-key, or set in config.yaml")
+        console.print("[red]Error:[/red] No API key provided. Set DEEPSEEK_API_KEY or OPENAI_API_KEY env var, use --api-key, or set in config.yaml")
         raise typer.Exit(1)
 
     # Build rate limiter
@@ -257,7 +260,7 @@ def profile_character(
 
     config = load_config(config_file)
     llm_config = config.get("llm", {})
-    effective_api_key = api_key or llm_config.get("api_key")
+    effective_api_key = api_key or llm_config.get("api_key") or os.environ.get("OPENAI_API_KEY") or os.environ.get("DEEPSEEK_API_KEY")
 
     if not effective_api_key:
         console.print("[red]Error:[/red] API key required for character profiling")
@@ -324,6 +327,60 @@ def profile_character(
 
 
 @app.command()
+def review(
+    output_dir: str = typer.Argument(
+        "output", help="Output directory containing script.yaml",
+    ),
+    auto: bool = typer.Option(
+        False, "--auto", help="Auto-accept all minor-severity notes",
+    ),
+) -> None:
+    """Interactive review of AI-generated script notes.
+
+    Step through each review note in script.yaml, choose to accept,
+    reject, or skip. Accepted notes trigger category-specific auto-fixes
+    (e.g., adding unknown characters to the roster, merging duplicate
+    character entries).
+
+    Examples:
+        novel2script review output/
+        novel2script review output/ --auto
+    """
+    from novel2script.review import run_review
+
+    setup_logging("INFO")
+
+    if not Path(output_dir).exists():
+        console.print(f"[red]Error:[/red] Directory not found: {output_dir}")
+        raise typer.Exit(1)
+
+    script_path = Path(output_dir) / "script.yaml"
+    if not script_path.exists():
+        console.print(f"[red]Error:[/red] script.yaml not found in {output_dir}")
+        console.print("Run 'novel2script convert' first to generate the script.")
+        raise typer.Exit(1)
+
+    try:
+        counts = run_review(output_dir, auto_mode=auto)
+        total = counts.get("total", 0)
+        resolved = counts.get("accepted", 0) + counts.get("rejected", 0)
+        if total > 0 and resolved == total:
+            console.print("\n[green]All review notes resolved![/green]")
+        elif total > 0 and resolved < total:
+            remaining = total - resolved
+            console.print(
+                f"\n[yellow]{remaining} note(s) still pending. "
+                f"Run 'novel2script review {output_dir}' again to continue.[/yellow]"
+            )
+    except KeyboardInterrupt:
+        console.print("\n[yellow]Review interrupted. Progress saved.[/yellow]")
+        raise typer.Exit(0)
+    except Exception as e:
+        console.print(f"[red]Review failed: {e}[/red]")
+        raise typer.Exit(1)
+
+
+@app.command()
 def stages() -> None:
     """List all pipeline stages with descriptions."""
     stages = [
@@ -370,16 +427,34 @@ def _show_config_summary(config: dict, input_file: str, output_dir: str) -> None
 
 def _show_results(result: dict) -> None:
     """Display pipeline results."""
-    console.print("\n[bold green]Pipeline Complete![/bold green]\n")
+    console.print("\n[bold green]剧本初稿生成完成！[/bold green]\n")
 
     output_files = result.get("output_files", {})
     main_script = output_files.get("script", "output/script.yaml")
 
-    console.print(Panel.fit(
-        f"Main script: [cyan]{main_script}[/cyan]\n"
-        f"Character profiles: [cyan]{output_files.get('character_roster', 'N/A')}[/cyan]",
-        title="Output Files",
-    ))
+    # Read script to count review_notes
+    review_count = 0
+    try:
+        import yaml
+        with open(main_script, "r", encoding="utf-8") as f:
+            script_data = yaml.safe_load(f)
+            review_notes = script_data.get("review_notes", [])
+            if review_notes:
+                review_count = len(review_notes)
+    except Exception:
+        pass
+
+    cleaned = output_files.get("cleaned_novel", "")
+    lines = [
+        f"剧本初稿: [cyan]{main_script}[/cyan]",
+        f"角色档案: [cyan]{output_files.get('character_roster', 'N/A')}[/cyan]",
+    ]
+    if cleaned:
+        lines.append(f"全文校订版: [cyan]{cleaned}[/cyan]")
+    if review_count > 0:
+        lines.append(f"\n[yellow]待复核项: {review_count} 条[/yellow]（查看 script.yaml 中的 review_notes）")
+
+    console.print(Panel.fit("\n".join(lines), title="Output Files"))
 
 
 if __name__ == "__main__":

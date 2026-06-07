@@ -64,25 +64,189 @@ def _build_characters_context(
     return "\n---\n".join(relevant)
 
 
-def _find_setting_for_text(
-    text: str,
-    setting_library: SettingLibrary,
-) -> Optional[str]:
-    """Find the most likely setting for a section of text.
-
-    Simple heuristic: check if any setting name appears in the text.
+def _build_name_to_id_map(
+    character_profiles: dict[str, CharacterProfile],
+) -> dict[str, str]:
+    """Build a mapping from character names/aliases to character_id.
 
     Args:
-        text: Section text.
+        character_profiles: All character profiles.
+
+    Returns:
+        Dict mapping display names to character_id.
+    """
+    name_to_id: dict[str, str] = {}
+    for char_id, profile in character_profiles.items():
+        name_to_id[profile.name] = char_id
+        for alias in profile.aliases:
+            name_to_id[alias] = char_id
+    return name_to_id
+
+
+def _normalize_beats(
+    beats: list[dict[str, Any]],
+    character_profiles: dict[str, CharacterProfile],
+    name_to_id: Optional[dict[str, str]] = None,
+    counter: Optional[dict[str, int]] = None,
+    unknown_chars: Optional[dict[str, str]] = None,
+) -> list[dict[str, Any]]:
+    """Normalize LLM output beats to match schema field names.
+
+    Handles:
+    - speaker -> character_name mapping
+    - content -> description (ACTION/VISUAL_CUE) or line (DIALOGUE)
+    - character_name -> character_id resolution from profiles
+    - Unmatched characters get minor_char_N ids with shared counter
+
+    Args:
+        beats: Raw beats from LLM output.
+        character_profiles: All character profiles for name resolution.
+        name_to_id: Pre-built name->id mapping (optional, built if not given).
+        counter: Shared minor_char counter dict {"value": int}.
+        unknown_chars: Shared dict to record {original_name: assigned_minor_id}.
+
+    Returns:
+        Normalized beats list.
+    """
+    if name_to_id is None:
+        name_to_id = _build_name_to_id_map(character_profiles)
+    if counter is None:
+        counter = {"value": 0}
+    if unknown_chars is None:
+        unknown_chars = {}
+
+    normalized = []
+
+    for beat in beats:
+        beat = dict(beat)  # don't mutate original
+        beat_type = beat.get("type", "ACTION")
+
+        # Map speaker -> character_name
+        if "speaker" in beat and "character_name" not in beat:
+            beat["character_name"] = beat.pop("speaker")
+
+        # Map content -> schema field based on beat type
+        if "content" in beat:
+            content = beat.pop("content")
+            if beat_type == "DIALOGUE":
+                if "line" not in beat:
+                    beat["line"] = content
+            elif beat_type in ("ACTION", "VISUAL_CUE"):
+                if "description" not in beat:
+                    beat["description"] = content
+            elif beat_type == "INNER_MONOLOGUE":
+                if "thought" not in beat:
+                    beat["thought"] = content
+            elif beat_type == "PARENTHETICAL":
+                if "direction" not in beat:
+                    beat["direction"] = content
+
+        # Extract cue_type from description for VISUAL_CUE beats
+        if beat_type == "VISUAL_CUE" and "cue_type" not in beat:
+            desc = beat.get("description", "")
+            cue_types = ["CLOSE_UP", "EXTREME_CLOSE_UP", "MEDIUM_SHOT", "WIDE", "POV",
+                         "INSERT", "MATCH_CUT", "CUTAWAY", "MONTAGE", "SPLIT_SCREEN",
+                         "AERIAL", "LOW_ANGLE", "HIGH_ANGLE", "DUTCH_ANGLE",
+                         "OVER_THE_SHOULDER", "TRACKING", "PAN", "ZOOM"]
+            for ct in cue_types:
+                # Check if description starts with or contains "CUETYPE - " or "CUETYPE: "
+                if desc.upper().startswith(ct) or desc.upper().startswith(ct.replace("_", " ")):
+                    beat["cue_type"] = ct
+                    # Extract description after the prefix
+                    for sep in [" - ", ": ", " "]:
+                        if desc.startswith(ct + sep):
+                            beat["description"] = desc[len(ct + sep):]
+                            break
+                        if desc.upper().startswith(ct.upper() + sep):
+                            beat["description"] = desc[len(ct + sep):]
+                            break
+                    break
+            if "cue_type" not in beat:
+                beat["cue_type"] = "VISUAL"
+
+        # Resolve character_name -> character_id
+        char_name = beat.get("character_name", "")
+        if char_name and "character_id" not in beat:
+            char_id = name_to_id.get(char_name)
+            if not char_id:
+                # Try partial matching
+                for name, cid in name_to_id.items():
+                    if name in char_name or char_name in name:
+                        char_id = cid
+                        break
+            if not char_id:
+                char_id = f"minor_char_{counter['value']}"
+                unknown_chars[char_name] = char_id
+                counter["value"] += 1
+            beat["character_id"] = char_id
+
+        normalized.append(beat)
+
+    return normalized
+
+
+def _normalize_characters_present(
+    characters_present: list[str],
+    name_to_id: dict[str, str],
+    counter: Optional[dict[str, int]] = None,
+    unknown_chars: Optional[dict[str, str]] = None,
+) -> list[str]:
+    """Normalize character names in characters_present to character_id.
+
+    Args:
+        characters_present: List of character names/descriptions from LLM.
+        name_to_id: Mapping from names to character_id.
+        counter: Shared minor_char counter dict {"value": int}.
+        unknown_chars: Shared dict to record {original_name: assigned_minor_id}.
+
+    Returns:
+        List of character_id strings.
+    """
+    if counter is None:
+        counter = {"value": 0}
+    if unknown_chars is None:
+        unknown_chars = {}
+
+    resolved = []
+    for name in characters_present:
+        char_id = name_to_id.get(name)
+        if not char_id:
+            # Try partial matching
+            for known_name, cid in name_to_id.items():
+                if known_name in name or name in known_name:
+                    char_id = cid
+                    break
+        if not char_id:
+            char_id = f"minor_char_{counter['value']}"
+            unknown_chars[name] = char_id
+            counter["value"] += 1
+        if char_id not in resolved:
+            resolved.append(char_id)
+    return resolved
+
+
+def _build_candidate_settings_context(
+    setting_library: SettingLibrary,
+) -> str:
+    """Build a candidate settings list for the LLM to choose from.
+
+    Args:
         setting_library: All known settings.
 
     Returns:
-        Setting ID or None.
+        Formatted string listing setting_id, name, and description.
     """
+    if not setting_library.settings:
+        return "无已知场景可用。"
+
+    lines = []
     for setting_id, setting in setting_library.settings.items():
-        if setting.name in text:
-            return setting_id
-    return None
+        desc = setting.description or "无描述"
+        stype = setting.type or "INT"
+        lines.append(
+            f"- {setting_id}: {setting.name} ({stype}) - {desc}"
+        )
+    return "\n".join(lines)
 
 
 def _build_slugline(
@@ -114,6 +278,7 @@ def convert_chapter(
     previous_scene_summary: str,
     llm: LLMProvider,
     max_chunk_size: int = 4000,
+    failure_threshold: float = 0.3,
 ) -> list[dict[str, Any]]:
     """Convert a single chapter into script scenes.
 
@@ -128,9 +293,13 @@ def convert_chapter(
         previous_scene_summary: Summary of the previous scene.
         llm: LLM provider.
         max_chunk_size: Max characters per AI call.
+        failure_threshold: Max fraction of chunks allowed to fail (default 0.3).
 
     Returns:
         List of scene dicts (not yet Scene models).
+
+    Raises:
+        RuntimeError: If fraction of failed chunks exceeds failure_threshold.
     """
     # Get plot context for this chapter
     pacing = plot_context.get("pacing_curve", [])
@@ -143,17 +312,16 @@ def convert_chapter(
     # Build character context
     characters_context = _build_characters_context(chapter.content, character_profiles)
 
-    # Find likely setting
-    setting_id = _find_setting_for_text(chapter.content, setting_library)
-    if setting_id and setting_id in setting_library.settings:
-        setting = setting_library.settings[setting_id]
-        setting_name = setting.name
-        setting_type = setting.type or "INT"
-        setting_description = setting.description or "未详细描述"
-    else:
-        setting_name = "未知场景"
-        setting_type = "INT"
-        setting_description = "场景未识别"
+    # Build name-to-id mapping for normalization
+    name_to_id = _build_name_to_id_map(character_profiles)
+
+    # Shared counter and unknown_chars for consistent minor_char numbering
+    # across all chunks in this chapter
+    counter: dict[str, int] = {"value": 0}
+    unknown_chars: dict[str, str] = {}
+
+    # Build candidate settings for LLM selection
+    candidate_settings = _build_candidate_settings_context(setting_library)
 
     # Split chapter content into workable chunks
     paragraphs = chapter.content.split("\n\n")
@@ -171,16 +339,14 @@ def convert_chapter(
     logger.info("Chapter %d: %d chunks to convert", chapter.index, len(chunks))
 
     all_beats = []
-    scene_counter = 0
+    failed_chunks = 0
 
     for chunk_idx, chunk in enumerate(chunks):
         logger.debug("Converting chunk %d/%d (%d chars)", chunk_idx + 1, len(chunks), len(chunk))
 
         try:
             prompt = SCENE_CONVERSION_PROMPT.format(
-                setting_name=setting_name,
-                setting_type=setting_type,
-                setting_description=setting_description,
+                candidate_settings=candidate_settings,
                 characters_context=characters_context,
                 previous_scene_summary=previous_scene_summary,
                 plot_context=plot_context_str,
@@ -191,6 +357,20 @@ def convert_chapter(
 
             chunk_beats = result.get("beats", [])
             characters_present = result.get("characters_present", [])
+            llm_setting_id = result.get("setting_id")
+
+            # Normalize beats: field mapping + character_id resolution
+            chunk_beats = _normalize_beats(chunk_beats, character_profiles, name_to_id, counter, unknown_chars)
+
+            # Normalize characters_present: names -> character_id
+            characters_present = _normalize_characters_present(characters_present, name_to_id, counter, unknown_chars)
+
+            # Resolve setting: prefer LLM choice, fall back to None
+            setting_id = None
+            setting_name = "未知场景"
+            if llm_setting_id and llm_setting_id in setting_library.settings:
+                setting_id = llm_setting_id
+                setting_name = setting_library.settings[llm_setting_id].name
 
             # Add source tracing
             for beat in chunk_beats:
@@ -206,13 +386,28 @@ def convert_chapter(
                 "setting_id": setting_id,
                 "setting_name": setting_name,
                 "chunk_index": chunk_idx,
+                "unknown_characters": dict(unknown_chars),
             })
-
-            scene_counter += 1
 
         except Exception as e:
             logger.error("Chunk %d conversion failed: %s", chunk_idx + 1, e)
+            failed_chunks += 1
             continue
+
+    # Check failure threshold
+    if chunks and failed_chunks / len(chunks) > failure_threshold:
+        msg = (
+            f"Chapter {chapter.index}: {failed_chunks}/{len(chunks)} chunks failed "
+            f"({failed_chunks / len(chunks):.0%}), exceeding threshold of {failure_threshold:.0%}"
+        )
+        logger.error(msg)
+        raise RuntimeError(msg)
+
+    if failed_chunks > 0:
+        logger.warning(
+            "Chapter %d: %d/%d chunks failed (within threshold)",
+            chapter.index, failed_chunks, len(chunks),
+        )
 
     return all_beats
 
@@ -243,6 +438,7 @@ def run_stage4(
     conv_config = config.get("pipeline", {}).get("conversion", {})
 
     all_scenes: list[Scene] = []
+    all_unknown_characters: dict[str, str] = {}
     scene_number = 0
     previous_summary = "故事开始"
 
@@ -272,6 +468,11 @@ def run_stage4(
             previous_scene_summary=previous_summary,
             llm=llm,
         )
+
+        # Collect unknown characters from this chapter's chunks
+        for chunk in scene_chunks:
+            chunk_unknowns = chunk.get("unknown_characters", {})
+            all_unknown_characters.update(chunk_unknowns)
 
         # Create Scene models from chunks
         for chunk in scene_chunks:
@@ -303,6 +504,6 @@ def run_stage4(
 
         logger.info("Chapter %d converted: %d scenes", chapter.index, len(scene_chunks))
 
-    logger.info("Total scenes converted: %d", len(all_scenes))
+    logger.info("Total scenes converted: %d, unknown characters: %d", len(all_scenes), len(all_unknown_characters))
 
-    return {"scenes": all_scenes}
+    return {"scenes": all_scenes, "unknown_characters": all_unknown_characters}

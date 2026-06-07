@@ -144,6 +144,49 @@ def clean_text(text: str) -> str:
     return "\n".join(deduped)
 
 
+def _extract_sentence(text: str, target: str) -> str:
+    """Extract the sentence containing the target text.
+
+    Chinese sentences are delimited by 。！？!? or newlines.
+
+    Args:
+        text: The full text to search in.
+        target: The word/phrase to find.
+
+    Returns:
+        The sentence containing the target, or a snippet around it if no
+        sentence boundary is found.
+    """
+    idx = text.find(target)
+    if idx == -1:
+        # Fallback: return first 200 chars
+        return text[:200]
+
+    SENTENCE_ENDS = {"。", "！", "？", "!", "?", "\n"}
+
+    # Find sentence start
+    start = idx
+    while start > 0:
+        if text[start - 1] in SENTENCE_ENDS:
+            break
+        start -= 1
+    # Skip the delimiter itself (unless it's a newline)
+    if start > 0 and text[start - 1] != "\n":
+        pass  # start is already at the right position (right after the delimiter)
+
+    # Find sentence end
+    end = idx + len(target)
+    while end < len(text):
+        if text[end] in SENTENCE_ENDS:
+            # Include the punctuation as sentence end
+            if text[end] != "\n":
+                end += 1
+            break
+        end += 1
+
+    return text[start:end].strip()
+
+
 def split_text_for_typo_check(text: str, max_chunk_size: int = 2000) -> list[str]:
     """Split text into chunks for AI typo checking.
 
@@ -208,12 +251,13 @@ def run_typo_check(
                 confidence_str = corr.get("confidence", "medium")
                 confidence = Confidence(confidence_str)
 
+                original = corr.get("original", "")
                 issue = TypoIssue(
-                    original_text=corr.get("original", ""),
+                    original_text=original,
                     corrected_text=corr.get("corrected", ""),
                     error_type=corr.get("error_type", "typo"),
                     confidence=confidence,
-                    context=chunk,
+                    context=_extract_sentence(chunk, original),
                     needs_review=confidence != Confidence.HIGH,
                 )
 

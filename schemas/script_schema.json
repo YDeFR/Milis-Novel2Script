@@ -97,12 +97,13 @@
                     "oneOf": [
                       {
                         "type": "object",
-                        "required": ["type", "description"],
+                        "required": ["type", "description", "source"],
                         "properties": {
                           "type": {"type": "string", "const": "ACTION"},
                           "description": {"type": "string"},
                           "source": {
                             "type": "object",
+                            "required": ["source_reference"],
                             "properties": {
                               "source_reference": {"type": "string"},
                               "adaptation_note": {"type": "string"}
@@ -112,7 +113,7 @@
                       },
                       {
                         "type": "object",
-                        "required": ["type", "character_id", "character_name", "line"],
+                        "required": ["type", "character_id", "character_name", "line", "source"],
                         "properties": {
                           "type": {"type": "string", "const": "DIALOGUE"},
                           "character_id": {"type": "string"},
@@ -121,6 +122,7 @@
                           "parenthetical": {"type": "string"},
                           "source": {
                             "type": "object",
+                            "required": ["source_reference"],
                             "properties": {
                               "source_reference": {"type": "string"},
                               "adaptation_note": {"type": "string"}
@@ -130,13 +132,14 @@
                       },
                       {
                         "type": "object",
-                        "required": ["type", "cue_type", "description"],
+                        "required": ["type", "cue_type", "description", "source"],
                         "properties": {
                           "type": {"type": "string", "const": "VISUAL_CUE"},
                           "cue_type": {"type": "string"},
                           "description": {"type": "string"},
                           "source": {
                             "type": "object",
+                            "required": ["source_reference"],
                             "properties": {
                               "source_reference": {"type": "string"},
                               "adaptation_note": {"type": "string"}
@@ -146,13 +149,31 @@
                       },
                       {
                         "type": "object",
-                        "required": ["type", "character_id", "direction"],
+                        "required": ["type", "character_id", "direction", "source"],
                         "properties": {
                           "type": {"type": "string", "const": "PARENTHETICAL"},
                           "character_id": {"type": "string"},
                           "direction": {"type": "string"},
                           "source": {
                             "type": "object",
+                            "required": ["source_reference"],
+                            "properties": {
+                              "source_reference": {"type": "string"},
+                              "adaptation_note": {"type": "string"}
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "type": "object",
+                        "required": ["type", "character_id", "thought", "source"],
+                        "properties": {
+                          "type": {"type": "string", "const": "INNER_MONOLOGUE"},
+                          "character_id": {"type": "string"},
+                          "thought": {"type": "string", "description": "The inner thought / monologue"},
+                          "source": {
+                            "type": "object",
+                            "required": ["source_reference"],
                             "properties": {
                               "source_reference": {"type": "string"},
                               "adaptation_note": {"type": "string"}
@@ -169,15 +190,30 @@
         }
       }
     },
+    "review_notes": {
+      "type": "array",
+      "description": "Items flagged by AI for author review",
+      "items": {
+        "type": "object",
+        "required": ["severity", "category", "description", "suggestion"],
+        "properties": {
+          "severity": {"type": "string", "enum": ["critical", "major", "minor"]},
+          "category": {"type": "string", "enum": ["character_uncertainty", "setting_uncertainty", "ai_inference", "missing_info"]},
+          "description": {"type": "string"},
+          "suggestion": {"type": "string"},
+          "location": {"type": "string"},
+          "resolution": {"type": "string", "enum": ["pending", "accepted", "rejected", "skipped"]},
+          "resolved_at": {"type": "string"}
+        }
+      }
+    },
     "production_notes": {
       "type": "object",
+      "description": "Optional production reference",
       "properties": {
         "estimated_total_duration_min": {"type": "integer"},
-        "estimated_budget_tier": {"type": "string", "enum": ["low", "medium", "high"]},
         "actor_count": {"type": "integer"},
         "location_count": {"type": "integer"},
-        "vfx_complexity": {"type": "string", "enum": ["none", "low", "medium", "high"]},
-        "producibility_score": {"type": "integer", "minimum": 1, "maximum": 10},
         "notes": {"type": "array", "items": {"type": "string"}}
       }
     }

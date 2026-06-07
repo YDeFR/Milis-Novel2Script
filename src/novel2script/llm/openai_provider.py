@@ -18,16 +18,17 @@ from novel2script.llm.rate_limiter import TokenBucketRateLimiter
 logger = logging.getLogger(__name__)
 
 # Approximate context window sizes for common models
+# Order matters: more specific keys before less specific ones
 CONTEXT_WINDOWS: dict[str, int] = {
-    "gpt-4o": 128000,
-    "gpt-4o-mini": 128000,
     "gpt-4-turbo": 128000,
+    "gpt-4o-mini": 128000,
+    "gpt-4o": 128000,
     "gpt-4": 8192,
     "gpt-3.5-turbo": 16384,
+    "claude-3.5-sonnet": 200000,
     "claude-3-opus": 200000,
     "claude-3-sonnet": 200000,
     "claude-3-haiku": 200000,
-    "claude-3.5-sonnet": 200000,
 }
 
 
@@ -154,8 +155,13 @@ class OpenAIProvider(LLMProvider):
 
     def context_window(self) -> int:
         """Return max context window for the current model."""
-        for key, size in CONTEXT_WINDOWS.items():
-            if key in self.model.lower():
-                return size
+        model_lower = self.model.lower()
+        # Exact match first
+        if model_lower in CONTEXT_WINDOWS:
+            return CONTEXT_WINDOWS[model_lower]
+        # Substring fallback (longest key first to avoid partial matches)
+        for key in sorted(CONTEXT_WINDOWS, key=len, reverse=True):
+            if key in model_lower:
+                return CONTEXT_WINDOWS[key]
         logger.warning("Unknown model '%s', assuming 128k context window", self.model)
         return 128000

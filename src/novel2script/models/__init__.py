@@ -1,12 +1,13 @@
 """Pydantic data models for Novel2Script."""
 
 from novel2script.models.character import (
+    CharacterArc,
     CharacterProfile,
     CharacterRoster,
     CharacterRosterEntry,
     MinorCharacter,
-    PhysicalDescription,
     Personality,
+    PhysicalDescription,
     Relationship,
     SpeechPattern,
 )
@@ -18,14 +19,19 @@ from novel2script.models.script import (
     BeatType,
     DialogueBeat,
     Episode,
+    InnerMonologueBeat,
     ParentheticalBeat,
+    ProductionNotes,
+    ReviewNote,
     Scene,
     Script,
     VisualCueBeat,
 )
 from novel2script.models.setting import Setting, SettingLibrary
 from novel2script.models.validation import (
+    Confidence,
     NameValidationIssue,
+    NameValidationIssueType,
     NameValidationReport,
     TypoIssue,
     TypoReport,
@@ -36,6 +42,7 @@ __all__ = [
     "NovelInput",
     "Chapter",
     # Character
+    "CharacterArc",
     "CharacterProfile",
     "CharacterRoster",
     "CharacterRosterEntry",
@@ -57,10 +64,15 @@ __all__ = [
     "DialogueBeat",
     "VisualCueBeat",
     "ParentheticalBeat",
+    "InnerMonologueBeat",
+    "ProductionNotes",
+    "ReviewNote",
     "AdaptationNote",
     # Validation
     "TypoIssue",
     "TypoReport",
     "NameValidationIssue",
+    "NameValidationIssueType",
     "NameValidationReport",
+    "Confidence",
 ]

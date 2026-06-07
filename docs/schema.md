@@ -29,16 +29,45 @@ Novel2Script 通过分阶段 AI 管道克服上下文窗口限制、长文本一
 - 修改角色信息时不需要修改每个引用
 - 支持角色独立建模文件
 
+### 为什么区分 ACTION / DIALOGUE / VISUAL_CUE / PARENTHETICAL？
+
+这四种 beat 类型分别对应剧本的四个基本维度：
+
+1. **ACTION**（画面）— "摄影机看到什么"。小说描述转换为可直接拍摄的视觉画面。
+2. **DIALOGUE**（对白）— "角色说什么"。精炼后的人物对话，保留角色说话风格。
+3. **VISUAL_CUE**（镜头提示）— "怎么拍"。特写、全景、POV 等镜头方向，帮助导演和摄影师理
+   解视觉意图。
+4. **PARENTHETICAL**（表演指示）— "怎么演"。语气、停顿、微表情等表演细节，帮助演员把握
+   情感节奏。
+5. **INNER_MONOLOGUE**（内心独白）— "角色在想什么"。保留关键心理转折时刻（重大决定、
+   价值观动摇、发现真相），让作者自己决定如何处理。
+
+把它们分开而不是混在一个纯文本里，是因为：
+- 每种类型有独立的结构化字段（如 DIALOGUE 需要 character_id + character_name + line）
+- 方便交叉验证（如检查同一角色 ID 的台词是否风格一致）
+- 方便后续工具链处理（如提取所有 DIALOGUE 给配音演员、提取所有 VISUAL_CUE 给摄影师）
+
+### 为什么每个 beat 标注 source_reference 和 adaptation_note？
+
+- **source_reference**：指向原始小说的章节/段落，让作者可以快速回到原文对照
+- **adaptation_note**：解释 AI 为什么做了这个改编决定（如"将内心独白改为动作暗示"）
+
+这两个字段是 Novel2Script 区别于"黑箱 AI 输出"的关键设计。作者可以：
+- 相信标注了 source 的 beat
+- 怀疑没有明确原文支撑的推断
+- 直接定位到原文段落，做自己的判断和修改
+
 ---
 
 ## 顶层结构
 
 ```yaml
-metadata:      # 元数据
-character_roster:  # 角色花名册索引
-settings:      # 场景库
-episodes:      # 剧集列表
-production_notes:  # 制作评估
+metadata:         # 元数据
+character_roster: # 角色花名册索引
+settings:         # 场景库
+episodes:         # 剧集列表
+review_notes:     # 需要作者复核的条目
+production_notes: # 可选参考信息
 ```
 
 ---
@@ -238,18 +267,74 @@ episodes:
    - `character_id`: 角色引用
    - `direction`: 表演说明
 
+5. **INNER_MONOLOGUE** — 内心独白，保留关键心理转折
+   - `character_id`: 角色引用
+   - `thought`: 内心独白/思考内容
+
+   **用途**：保留关键内心转折时刻——重大决定、价值观动摇、发现真相。不是所有内心独白都该
+   外部化。关键心理时刻如果强行转换为动作或对白会丢失信息，保留 INNER_MONOLOGUE 让作者
+   自己决定如何处理。
+
+   **使用约束**：每场景 1-3 个，不滥用。仅用于真正关键的心理时刻，非关键内心活动仍应外部化
+   为 ACTION / DIALOGUE / PARENTHETICAL。
+
 ---
 
-## production_notes (制作评估)
+## review_notes（复核清单）
+
+每一份 AI 生成的剧本初稿都包含 `review_notes` 条目——这是 AI 主动标出的"我不确定"的地方。
+作者应该逐条审核，确认或修改后再进入下一步。
+
+```yaml
+review_notes:
+  - severity: critical
+    category: character_uncertainty
+    description: "场景 ch3_sc1 中的'老者'无法匹配到已知角色档案"
+    suggestion: "请确认该角色身份。若为主要角色，请在 character_profiles/ 中补充档案"
+    location: "ch3_sc1"
+  - severity: major
+    category: ai_inference
+    description: "角色'王凌'的内心独白被外部化为动作，可能改变了原意"
+    suggestion: "请确认改编后的画面描述是否忠于原著的表达意图"
+    location: "ch1_sc2 beat 3"
+  - severity: minor
+    category: missing_info
+    description: "场景'后院'缺少详细描述"
+    suggestion: "可在 settings.yaml 中补充场景描述，帮助 AI 生成更准确的画面"
+```
+
+### 字段说明
+
+| 字段 | 类型 | 说明 |
+|------|------|------|
+| severity | string | 严重程度：critical（必须改）/ major（建议改）/ minor（可选） |
+| category | string | 类别：character_uncertainty / setting_uncertainty / ai_inference / missing_info |
+| description | string | 具体问题描述 |
+| suggestion | string | 建议的修改方向 |
+| location | string/null | 相关场景或 beat 的位置引用 |
+
+### severity 解读
+
+- **critical**：可能影响后续所有场景的理解（如主角身份不确定），必须立即确认
+- **major**：需要关注和修改，但不影响整体结构
+- **minor**：锦上添花的改进建议，可以后续再处理
+
+### category 解读
+
+- **character_uncertainty**：角色身份、名称或档案不确定
+- **setting_uncertainty**：场景地点、时间或描述不确定
+- **ai_inference**：AI 做了推断性改编，原作者应确认是否忠于原意
+- **missing_info**：缺少关键信息，补充后能获得更好的转换质量
+
+---
+
+## production_notes（可选参考）
 
 ```yaml
 production_notes:
   estimated_total_duration_min: 90
-  estimated_budget_tier: medium
   actor_count: 12
   location_count: 6
-  vfx_complexity: low
-  producibility_score: 7
   notes:
     - "Total estimated duration: 90 minutes"
     - "Actors needed: 12"
@@ -257,17 +342,8 @@ production_notes:
     - "Episodes: 6 (35 scenes)"
 ```
 
-### 字段说明
-
-| 字段 | 类型 | 说明 |
-|------|------|------|
-| estimated_total_duration_min | int | 预估总时长（分钟） |
-| estimated_budget_tier | string | 预算层级：low/medium/high |
-| actor_count | int | 需要不同演员数 |
-| location_count | int | 需要不同场景数 |
-| vfx_complexity | string | VFX 复杂度：none/low/medium/high |
-| producibility_score | int (1-10) | 综合可制作性评分 |
-| notes | list[string] | 制作建议 |
+`production_notes` 提供的是可选的规模参考信息，不构成制作建议。
+如果你的目标是将剧本用于实际拍摄，请自行评估预算和资源需求。
 
 ---
 

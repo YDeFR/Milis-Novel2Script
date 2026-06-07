@@ -56,10 +56,9 @@ class TokenBucketRateLimiter:
         if not self._enabled:
             return 0.0
 
+        wait_time = 0.0
         with self._lock:
             self._refill()
-
-            wait_time = 0.0
 
             # Check request bucket
             if self._request_tokens < 1.0:
@@ -71,14 +70,19 @@ class TokenBucketRateLimiter:
                 token_wait = (token_count - self._token_tokens) / self._token_rate
                 wait_time = max(wait_time, token_wait)
 
-            if wait_time > 0:
-                time.sleep(wait_time)
+            if wait_time == 0:
+                self._request_tokens -= 1.0
+                self._token_tokens -= token_count
+
+        # Sleep outside the lock so other threads can proceed
+        if wait_time > 0:
+            time.sleep(wait_time)
+            with self._lock:
                 self._refill()
+                self._request_tokens -= 1.0
+                self._token_tokens -= token_count
 
-            self._request_tokens -= 1.0
-            self._token_tokens -= token_count
-
-            return wait_time
+        return wait_time
 
     @property
     def enabled(self) -> bool:

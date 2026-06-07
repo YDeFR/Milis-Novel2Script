@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from novel2script.llm.provider import LLMProvider
+from novel2script.models.setting import SettingLibrary
 from novel2script.utils.io import ensure_dir, read_json, write_json
 
 logger = logging.getLogger(__name__)
@@ -94,15 +95,38 @@ class PipelineOrchestrator:
     # Data management
     # ------------------------------------------------------------------
 
+    def _save_cleaned_novel(self, output_dir: str) -> str:
+        """Save the cleaned full-text novel to the output directory.
+
+        Args:
+            output_dir: Output directory path.
+
+        Returns:
+            Path to the written file.
+        """
+        from pathlib import Path
+        from novel2script.utils.io import ensure_dir, write_text
+
+        novel_text = self.get_data("novel_text", "")
+        if not novel_text:
+            logger.warning("No cleaned novel text to save")
+            return ""
+
+        out_dir = ensure_dir(Path(output_dir))
+        filepath = out_dir / "cleaned_novel.txt"
+        write_text(str(filepath), novel_text)
+        logger.info("Saved cleaned novel to %s (%d chars)", filepath, len(novel_text))
+        return str(filepath)
+
     def _load_existing_data(self, output_dir: str) -> int:
-        """Load existing output data for incremental update mode.
+        """Load existing output data for incremental update or resume mode.
 
         Returns:
             Number of previously processed chapters (0 if no prior output).
         """
         from pathlib import Path
         from novel2script.utils.io import read_yaml
-        from novel2script.models.character import CharacterProfile
+        from novel2script.models.character import CharacterProfile, CharacterRoster, CharacterRosterEntry
         from novel2script.models.setting import Setting, SettingLibrary
         from novel2script.models.script import Episode, Scene
 
@@ -123,50 +147,85 @@ class PipelineOrchestrator:
                 logger.info("Loaded %d existing character profiles", len(profiles))
                 loaded += 1
 
+        # Load existing character roster
+        roster_file = out / "character_roster.yaml"
+        if roster_file.exists():
+            roster_data = read_yaml(str(roster_file))
+            if roster_data:
+                self.set_data("character_roster", roster_data)
+                logger.info("Loaded existing character roster")
+
         # Load existing settings
         settings_file = out / "settings.yaml"
         if settings_file.exists():
             settings_data = read_yaml(str(settings_file))
-            if settings_data and "settings" in settings_data:
-                settings_dict = {}
-                for sid, sdata in settings_data["settings"].items():
-                    settings_dict[sid] = Setting(**sdata)
-                self.set_data("setting_library", SettingLibrary(settings=settings_dict))
-                logger.info("Loaded %d existing settings", len(settings_dict))
+            if settings_data:
+                # Handle both wrapped {"settings": {...}} and unwrapped forms
+                inner = settings_data.get("settings", settings_data)
+                if isinstance(inner, dict):
+                    settings_dict = {}
+                    for sid, sdata in inner.items():
+                        if isinstance(sdata, dict):
+                            settings_dict[sid] = Setting(**sdata)
+                    if settings_dict:
+                        self.set_data("setting_library", SettingLibrary(settings=settings_dict))
+                        logger.info("Loaded %d existing settings", len(settings_dict))
 
-        # Load existing script (for episode count and last scene summary)
+        # Load existing script (for episodes, scenes, and metadata)
         script_file = out / "script.yaml"
         if script_file.exists():
             script_data = read_yaml(str(script_file))
-            if script_data and "episodes" in script_data:
-                episodes = script_data["episodes"]
-                existing_episodes = []
-                for ep_data in episodes:
-                    scenes = []
-                    for sc_data in ep_data.get("scenes", []):
-                        scenes.append(Scene(**sc_data))
-                    ep = Episode(
-                        episode_number=ep_data.get("episode_number", 0),
-                        title=ep_data.get("title"),
-                        logline=ep_data.get("logline"),
-                        scenes=scenes,
-                        estimated_duration_sec=ep_data.get("estimated_duration_sec", 0),
-                    )
-                    existing_episodes.append(ep)
-                if existing_episodes:
-                    self.set_data("existing_episodes", existing_episodes)
-                    # Count processed chapters
-                    processed = set()
-                    for ep in existing_episodes:
-                        for sc in ep.scenes:
-                            if sc.source_chapter:
-                                processed.add(sc.source_chapter)
-                    if processed:
-                        start_chapter = max(processed)
-                        self.set_data("processed_chapters", start_chapter)
-                        logger.info("Loaded %d episodes, previously processed %d chapters",
-                                     len(existing_episodes), start_chapter)
-                        return start_chapter
+            if script_data:
+                # Load title from metadata
+                if "metadata" in script_data:
+                    self.set_data("title", script_data["metadata"].get("title", "Untitled"))
+
+                # Load episodes and scenes
+                if "episodes" in script_data:
+                    episodes = script_data["episodes"]
+                    existing_episodes = []
+                    all_scenes = []
+                    for ep_data in episodes:
+                        scenes = []
+                        for sc_data in ep_data.get("scenes", []):
+                            scene = Scene(**sc_data)
+                            scenes.append(scene)
+                            all_scenes.append(scene)
+                        ep = Episode(
+                            episode_number=ep_data.get("episode_number", 0),
+                            title=ep_data.get("title"),
+                            logline=ep_data.get("logline"),
+                            scenes=scenes,
+                            estimated_duration_sec=ep_data.get("estimated_duration_sec", 0),
+                        )
+                        existing_episodes.append(ep)
+                    if existing_episodes:
+                        self.set_data("existing_episodes", existing_episodes)
+                        self.set_data("episodes", existing_episodes)
+                        self.set_data("converted_scenes", all_scenes)
+                        logger.info("Loaded %d episodes, %d scenes", len(existing_episodes), len(all_scenes))
+                        # Count processed chapters
+                        processed = set()
+                        for ep in existing_episodes:
+                            for sc in ep.scenes:
+                                if sc.source_chapter:
+                                    processed.add(sc.source_chapter)
+                        if processed:
+                            start_chapter = max(processed)
+                            self.set_data("processed_chapters", start_chapter)
+                            logger.info("Previously processed %d chapters", start_chapter)
+                            return start_chapter
+
+        # Load reports
+        for report_name, data_key in [
+            ("typo_report.yaml", "typo_report"),
+            ("validation_report.yaml", "validation_report"),
+            ("name_validation_report.yaml", "name_validation_report"),
+        ]:
+            rp = out / report_name
+            if rp.exists():
+                self.set_data(data_key, read_yaml(str(rp)))
+                logger.info("Loaded %s", report_name)
 
         return 0
 
@@ -200,6 +259,7 @@ class PipelineOrchestrator:
             config=self.config,
         )
         self.set_data("novel_text", result["cleaned_text"])
+        self.set_data("title", result.get("title", "Untitled"))
         self.set_data("typo_report", result.get("typo_report"))
         self.set_data("encoding", result["encoding"])
         self.mark_stage_complete("stage0")
@@ -282,7 +342,7 @@ class PipelineOrchestrator:
         result = run_stage4(
             chapters=self.get_data("chapters", []),
             character_profiles=self.get_data("character_profiles", {}),
-            setting_library=self.get_data("setting_library", {}),
+            setting_library=self.get_data("setting_library") or SettingLibrary(),
             plot_analysis=self.get_data("plot_analysis", {}),
             llm=self.llm,
             config=self.config,
@@ -290,6 +350,7 @@ class PipelineOrchestrator:
             existing_episodes=self.get_data("existing_episodes"),
         )
         self.set_data("converted_scenes", result["scenes"])
+        self.set_data("unknown_characters", result.get("unknown_characters", {}))
         self.mark_stage_complete("stage4")
         return result
 
@@ -342,11 +403,12 @@ class PipelineOrchestrator:
             metadata=self._build_metadata(),
             character_roster=self.get_data("character_roster", {}),
             character_profiles=self.get_data("character_profiles", {}),
-            setting_library=self.get_data("setting_library", {}),
+            setting_library=self.get_data("setting_library") or SettingLibrary(),
             episodes=self.get_data("episodes", []),
             validation_report=self.get_data("validation_report"),
             typo_report=self.get_data("typo_report"),
             name_validation_report=self.get_data("name_validation_report"),
+            unknown_characters=self.get_data("unknown_characters", {}),
             output_dir=output_dir or self.config.get("output", {}).get("output_dir", "output"),
             config=self.config,
         )
@@ -369,13 +431,20 @@ class PipelineOrchestrator:
         self.state["started_at"] = datetime.now().isoformat()
         self.state["input_file"] = input_file
 
-        # Resolve output directory early (needed for update mode)
+        # Resolve output directory early (needed for update/resume mode)
         resolved_output_dir = output_dir or self.config.get("output", {}).get("output_dir", "output")
         start_chapter = 0
 
-        if update_mode:
+        # Load existing data for update mode or resume
+        has_completed_stages = any(
+            v == STAGE_COMPLETE for v in self.state.get("stages", {}).values()
+        )
+        if update_mode or has_completed_stages:
             start_chapter = self._load_existing_data(resolved_output_dir)
-            logger.info("Update mode: resuming from chapter %d", start_chapter + 1)
+            if update_mode:
+                logger.info("Update mode: resuming from chapter %d", start_chapter + 1)
+            else:
+                logger.info("Resume mode: loaded existing data, starting from chapter %d", start_chapter + 1)
 
         skip_typo = skip_typo_override or not self.config.get("pipeline", {}).get("typo_check", {}).get("enabled", True)
 
@@ -384,6 +453,8 @@ class PipelineOrchestrator:
             if not self.stage_completed("stage0"):
                 logger.info("=== Stage 0: Text Preprocessing & Typo Check ===")
                 self.run_stage0(input_file, skip=skip_typo)
+                # Save the cleaned full-text novel
+                self._save_cleaned_novel(resolved_output_dir)
             else:
                 logger.info("Stage 0 already completed, skipping")
 
@@ -433,6 +504,12 @@ class PipelineOrchestrator:
             logger.info("=== Stage 7: YAML Serialization ===")
             output = self.run_stage7(output_dir)
 
+            # Add cleaned_novel to output_files if it exists
+            from pathlib import Path
+            cleaned_path = Path(output_dir) / "cleaned_novel.txt"
+            if cleaned_path.exists():
+                output.setdefault("output_files", {})["cleaned_novel"] = str(cleaned_path)
+
             logger.info("Pipeline complete! Output: %s", output_dir or "output/")
             return output
 
@@ -449,7 +526,7 @@ class PipelineOrchestrator:
             "tool_version": "0.1.0",
             "source_file": self.state.get("input_file", ""),
             "adaptation_notes": [
-                "Auto-generated by Novel2Script pipeline",
-                "Review all character profiles and beats before production",
+                "AI 辅助生成，人类作者请审阅编辑",
+                "每个场景和对白都可能需要人工调整",
             ],
         }

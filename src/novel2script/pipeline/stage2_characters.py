@@ -160,6 +160,11 @@ def _merge_character_lists(
             char["chapters_appeared"] = [chapter] if chapter else []
             by_name[name] = char
 
+    # Sort chapters_appeared for each character
+    for char in by_name.values():
+        if char.get("chapters_appeared"):
+            char["chapters_appeared"].sort()
+
     return list(by_name.values())
 
 
@@ -685,7 +690,8 @@ def _apply_merges(
         if len(indices) < 2:
             continue
 
-        # Sort: keep the first (usually the longer/more complete name)
+        # Keep the longer name as primary (more complete)
+        indices.sort(key=lambda i: len(raw_characters[i].get("name", "")), reverse=True)
         idx_keep = indices[0]
         char_keep = raw_characters[idx_keep]
 
@@ -707,6 +713,9 @@ def _apply_merges(
             for ch in char_drop.get("chapters_appeared", []):
                 if ch not in char_keep.setdefault("chapters_appeared", []):
                     char_keep["chapters_appeared"].append(ch)
+            # Ensure earliest chapter is first after merge
+            if char_keep.get("chapters_appeared"):
+                char_keep["chapters_appeared"].sort()
             merged.add(idx_drop)
 
     if merged:
@@ -905,7 +914,7 @@ def _calc_importance(
     if chapter_count >= 6:
         base += 1
     elif chapter_count >= 3:
-        base += 0
+        pass  # no bonus for moderate appearances
 
     return max(1, min(5, base))
 

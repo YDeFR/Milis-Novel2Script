@@ -18,6 +18,7 @@ class BeatType(str, Enum):
     DIALOGUE = "DIALOGUE"  # Character dialogue
     VISUAL_CUE = "VISUAL_CUE"  # Visual emphasis (close-up, insert, etc.)
     PARENTHETICAL = "PARENTHETICAL"  # Performance direction
+    INNER_MONOLOGUE = "INNER_MONOLOGUE"  # Character's inner thought
 
 
 class AdaptationNote(BaseModel):
@@ -64,7 +65,16 @@ class ParentheticalBeat(BaseModel):
     source: Optional[AdaptationNote] = Field(default=None)
 
 
-Beat = Union[ActionBeat, DialogueBeat, VisualCueBeat, ParentheticalBeat]
+class InnerMonologueBeat(BaseModel):
+    """An inner monologue beat - character's internal thought."""
+
+    type: BeatType = Field(default=BeatType.INNER_MONOLOGUE)
+    character_id: str = Field(description="Character ID reference")
+    thought: str = Field(description="The inner thought / monologue")
+    source: Optional[AdaptationNote] = Field(default=None)
+
+
+Beat = Union[ActionBeat, DialogueBeat, VisualCueBeat, ParentheticalBeat, InnerMonologueBeat]
 
 
 class Scene(BaseModel):
@@ -95,8 +105,29 @@ class Episode(BaseModel):
     estimated_duration_sec: int = Field(default=0, description="Estimated episode duration in seconds")
 
 
+class ReviewNote(BaseModel):
+    """A note flagging AI uncertainty or items needing author review."""
+
+    severity: str = Field(description="Severity: critical / major / minor")
+    category: str = Field(
+        description="Category: character_uncertainty / setting_uncertainty / ai_inference / missing_info"
+    )
+    description: str = Field(description="What is uncertain or needs review")
+    suggestion: str = Field(description="Suggested action for the author")
+    location: Optional[str] = Field(
+        default=None, description="Scene ID or beat reference where this applies"
+    )
+    resolution: str = Field(
+        default="pending",
+        description="Resolution status: pending / accepted / rejected / skipped",
+    )
+    resolved_at: Optional[str] = Field(
+        default=None, description="ISO timestamp when the note was resolved"
+    )
+
+
 class ProductionNotes(BaseModel):
-    """Production assessment for AI short drama production."""
+    """Optional production reference (not the primary output)."""
 
     estimated_total_duration_min: int = Field(default=0)
     estimated_budget_tier: str = Field(default="low", description="Budget tier: low/medium/high")
@@ -104,16 +135,19 @@ class ProductionNotes(BaseModel):
     location_count: int = Field(default=0, description="Number of distinct locations")
     vfx_complexity: str = Field(default="none", description="VFX complexity: none/low/medium/high")
     producibility_score: int = Field(
-        default=0, ge=1, le=10, description="Overall producibility score (1-10)"
+        default=1, ge=1, le=10, description="Overall producibility score (1-10)"
     )
     notes: list[str] = Field(default_factory=list, description="Production notes and concerns")
 
 
 class Script(BaseModel):
-    """The complete script output."""
+    """The complete script output — an editable first draft for novel authors."""
 
     metadata: dict = Field(default_factory=dict, description="Title, author, conversion date, notes")
     character_roster: Optional[dict] = Field(default=None, description="Character roster index")
     settings: Optional[dict] = Field(default=None, description="Setting library")
     episodes: list[Episode] = Field(default_factory=list, description="Episode list")
+    review_notes: Optional[list[ReviewNote]] = Field(
+        default=None, description="Items flagged for author review"
+    )
     production_notes: Optional[ProductionNotes] = Field(default=None)

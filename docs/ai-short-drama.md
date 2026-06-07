@@ -1,9 +1,13 @@
 # AI 短剧生产指南
 
+> **注意**：本文档描述可选的 AI 短剧制作流程，**不是** Novel2Script 的主要使用场景。
+> Novel2Script 的核心定位是面向小说作者的 AI 辅助剧本初稿工具。
+> 如果你是小说的作者，请先阅读 [README](../README.md) 和 [Schema 文档](schema.md)。
+
 ## 从剧本到拍摄
 
-Novel2Script 的输出可以直接服务于 AI 短剧生产流水线。本文档说明
-如何使用输出的 YAML 剧本进行 AI 短剧制作。
+Novel2Script 的输出可以作为 AI 短剧生产流水线的输入。本文档说明
+如何将生成的 YAML 剧本初稿用于 AI 短剧制作。
 
 ---
 
